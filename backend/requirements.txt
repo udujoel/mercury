@@ -28,7 +28,7 @@ feedparser==6.0.11
 # attack path opened in Phase 2, not a theoretical dependency alert.
 lxml==6.1.2
 # Transitive via trafilatura. 0.4.4 had PYSEC-2026-2614.
-lxml-html-clean==0.4.5
+lxml-html-clean==0.4.7
 
 # Clustering
 numpy==2.2.1
