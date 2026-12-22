@@ -893,6 +893,13 @@ This is a second vendor seeing inbox content. Gemini already does, so it is a
 difference of degree rather than of kind, and it is stated here rather than
 left to be discovered in a diff.
 
+### Amended 2026-12-22 (task 73)
+
+Triage now runs before clustering, and answers two more questions in the same
+request: is this an issue of a publication, and is it the owner's private
+business. The payload is unchanged. The answers write the flags ingestion
+already set, so when there is no answer the header rules stand as before.
+
 ## ADR-015 — The quality gates are judged, not matched
 
 **Status:** accepted

@@ -236,3 +236,8 @@ async def test_a_body_that_breaks_window_selection_degrades():
         assert await verify_extracted(pairs, FakeClaimJudge()) == pairs
     finally:
         newsletter_items._best_window = original
+
+
+def test_the_end_of_the_newsletter_is_looked_at():
+    body = "filler " * 300 + "Halcyon bought Northwind outright"
+    assert "Northwind" in _best_window(body, "Halcyon bought Northwind")

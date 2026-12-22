@@ -29,6 +29,7 @@ import logging
 import numpy as np
 
 from app.core.config import get_settings
+from app.core.log_labels import log_label
 from app.core.providers import Claim, JudgmentProvider
 from app.core.schemas import Item, Story
 
@@ -210,9 +211,8 @@ def _apply(
         if probability < settings.cluster_verify_threshold:
             ejected.setdefault(story_index, []).append(member)
             log.info(
-                "cluster verify: ejecting %r (%s) — p(same event)=%.2f",
-                member.title[:60],
-                member.source_name,
+                "cluster verify: ejecting %s — p(same event)=%.2f",
+                log_label(member, 60),
                 probability,
             )
 
@@ -545,14 +545,12 @@ async def probe_threshold(
             missed += 1
             log.warning(
                 "threshold probe: MISSED merge at cosine %.4f (under the "
-                "%.2f threshold) — %r (%s) and %r (%s) report the same "
+                "%.2f threshold) — %s and %s report the same "
                 "event, p=%.2f. Observed only; nothing was merged.",
                 similarity,
                 ceiling,
-                left.canonical.title[:80],
-                left.canonical.source_name,
-                right.canonical.title[:80],
-                right.canonical.source_name,
+                log_label(left.canonical),
+                log_label(right.canonical),
                 probability,
             )
 

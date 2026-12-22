@@ -12,7 +12,8 @@ nothing read it for the segment named after it.
 
 from datetime import UTC, datetime
 
-from app.core.schemas import Item, SourceType
+from app.core.schemas import BriefingLength, Item, Segment, SourceType
+from app.pipeline import script_chain
 from app.pipeline.script_chain import (
     FOLLOW_UP_LIMIT,
     _follow_up_policy,
@@ -145,10 +146,10 @@ def test_a_date_header_with_an_unknown_timezone_does_not_end_the_run():
 
 
 def test_no_bodies_reach_the_segment():
-    """The inbox segment already quotes them.
+    """Only mail already chosen to be read out may bring its text here.
 
-    Repeating a body here would spend the follow-ups budget re-reading mail
-    the listener just heard, and it widens rule 5's exposure for no gain.
+    Every other owed reply is named by sender and subject, because its body
+    has not been given to the model anywhere else (rule 5).
     """
     item = _email("Can you confirm?", owed=True)
     item.body = "SECRET-BODY-TEXT that must not be repeated here"
@@ -169,3 +170,73 @@ def test_the_prompt_no_longer_receives_the_literal_none():
         'follow_ups="(none)"' not in source
     ), "the follow-ups segment is back to being written from nothing"
     assert "_format_follow_ups(" in source
+
+
+def _thread():
+    owed = _email("Q3 budget review", owed=True)
+    reply = _email("Re: Q3 budget review", owed=False)
+    other = _email("Lunch menu", owed=False)
+    for item, item_id, thread in (
+        (owed, "a", "t1"),
+        (reply, "b", "t1"),
+        (other, "c", None),
+    ):
+        item.id = item_id
+        item.raw["thread_id"] = thread
+        item.body = f"body of {item_id}"
+    return owed, reply, other
+
+
+async def _outline_prompt(emails, **kwargs) -> str:
+    class _Stops(Exception):
+        pass
+
+    class _Llm:
+        prompt = ""
+
+        async def complete(self, system, prompt, **kw):
+            self.prompt = prompt
+            raise _Stops
+
+    llm = _Llm()
+    try:
+        await script_chain._generate_script_once(
+            llm=llm,
+            emails=emails,
+            events=[],
+            weather=None,
+            date=datetime(2026, 9, 12, tzinfo=UTC),
+            length=BriefingLength.STANDARD,
+            follow_up_candidates=emails,
+            **kwargs,
+        )
+    except Exception:
+        assert llm.prompt, "the chain failed before it asked for an outline"
+    return llm.prompt
+
+
+async def test_an_email_awaiting_a_reply_is_told_in_one_segment():
+    """One email came up in the calendar, the inbox and the follow-ups of the
+    second live sample, because it was given to the model in two lists."""
+    prompt = await _outline_prompt(list(_thread()))
+    inbox = prompt.split("OTHER MAIL", 1)[1].split("WORLD (", 1)[0]
+    follow_ups = prompt.split("FOLLOW-UPS:", 1)[1].split("Produce an OUTLINE", 1)[0]
+    assert "Q3 budget review" not in inbox
+    assert "Lunch menu" in inbox
+    assert "(1 items)" in inbox
+    assert "2 more are told in follow_ups. Do not call the inbox empty." in inbox
+    # Moved, not lost: its text and the rest of its thread go along.
+    assert "body of a" in follow_ups
+    assert "body of b" in follow_ups
+    assert "Lunch menu" not in follow_ups
+    assert "belongs in follow_ups and is not" in prompt
+
+
+async def test_the_inbox_keeps_owed_mail_when_follow_ups_is_off():
+    prompt = await _outline_prompt(
+        list(_thread()), disabled_segments=[Segment.FOLLOW_UPS.value]
+    )
+    inbox = prompt.split("OTHER MAIL", 1)[1].split("WORLD (", 1)[0]
+    assert "body of a" in inbox
+    assert "Call out anything needing a response here" in prompt
+    assert "belongs in follow_ups" not in prompt

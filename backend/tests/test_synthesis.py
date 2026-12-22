@@ -115,10 +115,16 @@ async def test_synthesize_briefing_produces_monotonic_non_overlapping_turns(
     assert manifest.duration_ms == prev_end
 
 
+_LONG_LINE = "The bridge closes on Monday and stays closed until spring."
+
+
 async def test_synthesize_briefing_gap_is_larger_across_speakers():
     # Two same-speaker turns then a different-speaker turn: the gap before
     # turn 2 (A->B) must be larger than the gap before turn 1 (A->A).
-    turns = _turns()
+    turns = [
+        Turn(speaker=speaker, segment=Segment.WORLD, text=_LONG_LINE)
+        for speaker in "AAB"
+    ]
     tts = FakeTTSProvider()
 
     _, manifest, _ = await synthesize_briefing(

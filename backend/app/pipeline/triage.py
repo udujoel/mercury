@@ -19,6 +19,7 @@ import logging
 from app.core.config import get_settings
 from app.core.providers import EmailJudgment, JudgmentProvider
 from app.core.schemas import Item, Priority
+from app.ingestion.gmail import SERVICE_SIGNAL_PREFIX
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +71,75 @@ def priority_for(judgment: EmailJudgment, settings=None) -> tuple[Priority, bool
     return priority, requires_response
 
 
+def apply_kind(item: Item, judgment: EmailJudgment, settings=None) -> str | None:
+    """Correct what KIND of mail ingestion took this for.
+
+    Ingestion reads headers, and `List-Unsubscribe` is on job alerts, sales
+    and utility bills as much as on newspapers. In production every one of 31
+    emails in a run counted as a newsletter (ROADMAP task 73). Returns what
+    changed, for the log, or None.
+
+    Written into the flags every later stage already reads, rather than a new
+    one each of them would have to learn: `is_transactional` keeps mail off
+    the desk and out of the newsletter extractor, `is_private` drops it.
+    """
+    settings = settings or get_settings()
+    raw = item.raw
+    editorial = judgment.editorial
+    # Sent to a list as well as reading like one: a friend's long letter reads
+    # like an essay, and this answer both spares mail from the private drop and
+    # lets the public log name it (review of #92).
+    is_publication = (
+        editorial is not None
+        and editorial >= settings.judgment_editorial_threshold
+        and (bool(raw.get("is_newsletter")) or judgment.bulk > 0.5)
+    )
+    if editorial is not None:
+        raw["is_publication"] = is_publication
+    # A publication is never private, whatever it writes about: a money
+    # newsletter is full of the words a bank uses.
+    if (
+        judgment.private is not None
+        and judgment.private >= settings.judgment_private_threshold
+        and not is_publication
+    ):
+        raw["is_private"] = True
+        raw["private_signal"] = "judged"
+        raw["is_transactional"] = True
+        raw["transactional_signal"] = "private (judged)"
+        return "private"
+    if editorial is None:
+        return None
+    if raw.get("is_newsletter"):
+        # The service phrases stand in for this judgment when there is none,
+        # so the judgment outranks them. The older signals keep their verdict:
+        # a bank stays a bank however well it writes.
+        if is_publication and str(raw.get("transactional_signal") or "").startswith(
+            SERVICE_SIGNAL_PREFIX
+        ):
+            raw["is_transactional"] = False
+            raw["transactional_signal"] = None
+            return "newsletter"
+        if not is_publication and not raw.get("is_transactional"):
+            raw["is_transactional"] = True
+            raw["transactional_signal"] = "judged (not a publication)"
+            return "service"
+        return None
+    # The other direction: an issue whose sender sets no list header reached
+    # the hosts as though a person had written it. Needs a clear answer on
+    # both questions, since a friend's long letter reads like an essay.
+    if (
+        editorial > 0.5
+        and judgment.bulk > 0.5
+        and not raw.get("is_transactional")
+        and not item.requires_response
+    ):
+        raw["is_newsletter"] = True
+        raw["newsletter_signal"] = "judged"
+        return "newsletter"
+    return None
+
+
 async def triage_emails(
     items: list[Item], provider: JudgmentProvider | None
 ) -> list[Item]:
@@ -113,6 +183,7 @@ async def triage_emails(
         return items
 
     changed = unjudged = 0
+    kinds = {"private": 0, "service": 0, "newsletter": 0}
     for item, judgment in zip(items, judgments, strict=True):
         if judgment is None:
             unjudged += 1
@@ -123,6 +194,9 @@ async def triage_emails(
         item.priority = priority
         item.requires_response = requires_response
         item.consequence = judgment.consequence
+        kind = apply_kind(item, judgment, settings)
+        if kind:
+            kinds[kind] += 1
 
     # WARNING when nothing was judged at all. The whole-batch `except`
     # above already warns; reaching the same outcome one item at a time is
@@ -135,5 +209,12 @@ async def triage_emails(
         len(items) - unjudged,
         unjudged,
         changed,
+    )
+    log.info(
+        "email kinds: %d taken out of the newsletters as service mail, %d "
+        "recognised as a newsletter, %d judged private",
+        kinds["service"],
+        kinds["newsletter"],
+        kinds["private"],
     )
     return items

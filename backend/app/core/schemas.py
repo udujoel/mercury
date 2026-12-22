@@ -88,6 +88,9 @@ class Story(BaseModel):
     canonical: Item  # the representative item
     members: list[Item]
     score: float = 0.0
+    # Background Mercury looked up for the hosts, with its sources. Only the
+    # stories that reach the script get one.
+    research: Research | None = None
 
     @property
     def cluster_size(self) -> int:
@@ -199,6 +202,9 @@ class Turn(BaseModel):
     speaker: str  # "A" | "B"
     segment: Segment
     text: str
+    # The first turn of a new story inside a segment. The stitcher puts a
+    # short musical sting in front of it, so two stories sound like two.
+    starts_story: bool = False
     start_ms: int | None = None  # filled in after synthesis
     end_ms: int | None = None
     # Word timings, ABSOLUTE in the stitched file, when the TTS provider

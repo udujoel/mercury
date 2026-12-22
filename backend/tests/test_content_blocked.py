@@ -160,41 +160,21 @@ async def test_a_block_that_survives_the_retry_is_raised_not_swallowed():
 # ── The translation itself ────────────────────────────────────────────
 
 
-class _Enum:
-    """Stands in for a protobuf enum value, which has a `.name`."""
-
-    def __init__(self, name: str) -> None:
-        self.name = name
-
-
-class _Response:
-    """Shaped like the SDK's response, including the part that bites.
-
-    `parts` is modelled rather than faked away. The SDK raises from `.text`
-    whenever `content.parts` is empty — for EVERY finish reason, STOP
-    included — so a stub that sets `.text` to a plain string can never
-    reproduce the failure and will certify a guard that does not work. The
-    first version of this file did exactly that.
-    """
-
-    def __init__(
-        self,
-        *,
-        block_reason=None,
-        finish_reason=None,
-        text="ok",
-        candidates=None,
-        parts=None,
-    ) -> None:
-        self.prompt_feedback = type("F", (), {"block_reason": block_reason})()
-        if candidates is None:
-            parts = [text] if parts is None else parts
-            content = type("Content", (), {"parts": parts})()
-            candidates = [
-                type("C", (), {"finish_reason": finish_reason, "content": content})()
-            ]
-        self.candidates = candidates
-        self.text = text
+def _response(
+    *, block_reason=None, finish_reason=None, text="ok", candidates=None, parts=None
+) -> dict:
+    """A generateContent body, including the part that bites: a candidate
+    can finish, with any finish reason at all, and carry no parts."""
+    if candidates is None:
+        parts = [{"text": text}] if parts is None else parts
+        candidate = {"content": {"parts": parts}}
+        if finish_reason is not None:
+            candidate["finishReason"] = finish_reason
+        candidates = [candidate]
+    body = {"candidates": candidates}
+    if block_reason is not None:
+        body["promptFeedback"] = {"blockReason": block_reason}
+    return body
 
 
 def test_a_blocked_prompt_is_named_not_an_accessor_complaint():
@@ -202,7 +182,7 @@ def test_a_blocked_prompt_is_named_not_an_accessor_complaint():
     from app.providers.gemini import _text_of
 
     with pytest.raises(ContentBlocked) as caught:
-        _text_of(_Response(block_reason=_Enum("PROHIBITED_CONTENT")))
+        _text_of(_response(block_reason="PROHIBITED_CONTENT"))
     assert caught.value.reason == "PROHIBITED_CONTENT"
     assert caught.value.stage == "prompt"
 
@@ -219,7 +199,7 @@ def test_a_candidate_that_stopped_itself_is_a_response_block():
     from app.providers.gemini import _text_of
 
     with pytest.raises(ContentBlocked) as caught:
-        _text_of(_Response(finish_reason=_Enum("SAFETY"), parts=[]))
+        _text_of(_response(finish_reason="SAFETY", parts=[]))
     assert caught.value.stage == "response"
     assert caught.value.reason == "SAFETY"
 
@@ -228,7 +208,7 @@ def test_an_empty_candidate_list_with_no_stated_reason_is_still_a_refusal():
     from app.providers.gemini import _text_of
 
     with pytest.raises(ContentBlocked):
-        _text_of(_Response(candidates=[]))
+        _text_of(_response(candidates=[]))
 
 
 def test_an_ordinary_response_is_untouched():
@@ -239,9 +219,9 @@ def test_an_ordinary_response_is_untouched():
     """
     from app.providers.gemini import _text_of
 
-    assert _text_of(_Response(finish_reason=_Enum("STOP"), text="hello")) == "hello"
-    assert _text_of(_Response(finish_reason=_Enum("MAX_TOKENS"), text="cut")) == "cut"
-    assert _text_of(_Response(finish_reason=None, text="plain")) == "plain"
+    assert _text_of(_response(finish_reason="STOP", text="hello")) == "hello"
+    assert _text_of(_response(finish_reason="MAX_TOKENS", text="cut")) == "cut"
+    assert _text_of(_response(finish_reason=None, text="plain")) == "plain"
 
 
 def test_text_with_a_refusal_shaped_finish_reason_is_still_returned():
@@ -256,7 +236,7 @@ def test_text_with_a_refusal_shaped_finish_reason_is_still_returned():
 
     for reason in ("RECITATION", "OTHER", "LANGUAGE"):
         assert (
-            _text_of(_Response(finish_reason=_Enum(reason), text='{"partial": true}'))
+            _text_of(_response(finish_reason=reason, text='{"partial": true}'))
             == '{"partial": true}'
         )
 
@@ -265,15 +245,13 @@ def test_stop_with_no_parts_is_a_refusal_not_a_crash():
     """The case the finish-reason allowlist waved straight through.
 
     Gemini 2.5 Flash can spend its whole output budget on thinking tokens and
-    return STOP with zero parts. The SDK raises a bare ValueError from
-    `.text` for that, which is the very error this function exists to
-    translate — and the first cut allowlisted STOP.
+    return STOP with zero parts, and the first cut allowlisted STOP.
     """
     from app.providers.gemini import _text_of
 
     for reason in ("STOP", "MAX_TOKENS", "FINISH_REASON_UNSPECIFIED"):
         with pytest.raises(ContentBlocked) as caught:
-            _text_of(_Response(finish_reason=_Enum(reason), parts=[]))
+            _text_of(_response(finish_reason=reason, parts=[]))
         assert caught.value.reason == reason
 
 
@@ -418,32 +396,20 @@ def test_max_tokens_is_not_worth_retrying_however_it_arrives():
     assert not ContentBlocked("MAX_TOKENS", stage="prompt").worth_retrying
 
 
-def test_an_unset_block_reason_is_falsy_on_the_real_enum():
-    """Pins the one assumption `if block_reason:` rests on.
-
-    Review argued a protobuf enum of value 0 would be truthy and so an unset
-    reason would raise. It is not: `BlockReason` derives from `IntEnum`, so
-    BLOCK_REASON_UNSPECIFIED is `int` 0 and falsy, and the four real reasons
-    are 1-4 and truthy.
-
-    Deliberately against the REAL SDK enum rather than a stub. A stub would
-    only restate the assumption; this fails if a future SDK changes the base
-    class, which is the only way the argument could ever become correct.
-    """
-    import google.generativeai.protos as protos
-
+def test_an_unspecified_block_reason_is_not_a_block():
+    """Over REST the enum arrives as its NAME, and a non-empty string is
+    truthy, so the unset value has to be recognised rather than fall out of
+    an `if` the way the SDK's integer enum did."""
     from app.providers.gemini import _text_of
 
-    reasons = protos.GenerateContentResponse.PromptFeedback.BlockReason
-    assert not reasons.BLOCK_REASON_UNSPECIFIED
-    assert all(
-        getattr(reasons, name)
-        for name in ("SAFETY", "OTHER", "BLOCKLIST", "PROHIBITED_CONTENT")
-    )
-    # And the guard behaves accordingly: unset falls through to the text.
-    assert (
-        _text_of(_Response(block_reason=reasons.BLOCK_REASON_UNSPECIFIED, text="hello"))
-        == "hello"
-    )
+    unset = _response(block_reason="BLOCK_REASON_UNSPECIFIED", text="hello")
+    assert _text_of(unset) == "hello"
+
+
+def test_a_thought_summary_is_never_read_out():
+    from app.providers.gemini import _text_of
+
+    parts = [{"text": "Let me plan.", "thought": True}, {"text": "[]"}]
+    assert _text_of(_response(parts=parts)) == "[]"
     with pytest.raises(ContentBlocked):
-        _text_of(_Response(block_reason=reasons.PROHIBITED_CONTENT))
+        _text_of(_response(finish_reason="STOP", parts=parts[:1]))

@@ -229,6 +229,9 @@ jobs:
       - name: Generate
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # A repository variable, so the model can change without a deploy.
+          # Blank means the default in app/core/config.py.
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
           GOOGLE_TTS_CREDENTIALS: ./credentials/gcp-tts.json
           # Voice. `TTS_PROVIDER` selects; with it unset or ElevenLabs
           # unavailable, `build_tts_provider` falls back to Google and logs
