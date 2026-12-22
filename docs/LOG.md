@@ -2123,7 +2123,9 @@ changed since 22 November.
 
 Thinking tokens are the total minus prompt and candidates in the
 `gemini usage` line. Going from tens of thousands to exactly zero between
-two runs is a different model, not a bad day. Several write-ups, and an
+two runs, and staying there for 28, is a change in how the service answers,
+not a bad day. A different model is the leading explanation, and the logs
+can't prove it because they never recorded one. Several write-ups, and an
 issue quoting Google's deprecations page, say `gemini-2.5-flash` has been
 answered by Gemini 3.5 Flash-Lite since 1 December. Google's thinking page
 lists that model's default as minimal, which fits. The copies of Google's

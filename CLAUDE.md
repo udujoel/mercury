@@ -103,7 +103,7 @@ real prompt assembly and reaches the briefing exactly once, in one segment,
 with all five sources attributed (`backend/tests/test_news_pipeline_e2e.py`).
 
 What that does not prove: whether the 0.78 similarity threshold is right.
-Production says it isn't: over 49 runs to 2026-12-21 a judge called 473 of
+Production says it isn't: across 49 runs to 2026-12-21 a judge called 473 of
 980 near-threshold pairs the same event (ROADMAP task 67). The automation
 half of the gate — you stop opening the app — belongs to ADR-010/ADR-011.
 
