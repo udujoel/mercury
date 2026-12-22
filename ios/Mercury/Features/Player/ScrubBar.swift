@@ -67,7 +67,10 @@ struct ScrubBar: View {
             }
             .frame(height: thickness)
             .clipShape(Capsule())
-            .animation(motion.resolve(MercuryMotion.tap), value: draggingMs == nil)
+            // Not `resolve`: its substitute is a fade, and there is nothing
+            // here to fade, so under Reduce Motion it would still have
+            // animated the bar growing.
+            .animation(motion.reduceMotion ? nil : MercuryMotion.tap, value: draggingMs == nil)
             .frame(height: proxy.size.height, alignment: .center)
             .contentShape(Rectangle())
             .gesture(

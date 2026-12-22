@@ -2113,8 +2113,8 @@ most of it, because they show faults the code does not.
 **The toolbar buttons covered the calendar because Home had no title.** The
 15 November entry suspected the 44pt frames. The more likely cause is that
 Home set neither a title nor a display mode, so the bar gave its row away and
-the glass floated over the page. Every other pushed screen sets `.inline` and
-none has the fault. Home now does too, with a wordmark in the bar.
+the glass floated over the page. The player and the story page set `.inline`,
+and in the same screenshots their bars keep their own row. Home now does too, with a wordmark in the bar.
 
 **"Good morning" was a literal.** One of those screenshots was taken at 12:34.
 
