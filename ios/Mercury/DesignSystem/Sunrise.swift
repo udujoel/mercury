@@ -149,7 +149,8 @@ struct HostsStage: View {
         // The pair is centred: each stands half its own width, less a small
         // overlap, to its side of the point where they meet.
         let side: CGFloat = index == 0 ? -1 : 1
-        let meeting = full * 0.2 * (speaking == 1 ? -1 : 1)
+        let lean: CGFloat = speaking == nil ? 0 : (speaking == 1 ? -1 : 1)
+        let meeting = full * 0.2 * lean
         return Circle()
             .fill(index == 0 ? theme.sun.color : theme.ink.color)
             .overlay {

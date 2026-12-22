@@ -3,9 +3,10 @@ import AVFoundation
 /// How loud the briefing is this instant.
 ///
 /// The shapes on screen claim to follow the hosts' voices, so they are driven
-/// by the audio rather than by a loop. Written on the audio thread and read on
-/// the main one, and deliberately not observable: a view that wants it polls it
-/// once a frame inside a `TimelineView`, and nothing else is redrawn.
+/// by the audio rather than by a loop. Written on the queue taps are delivered
+/// to, which is not the render thread, and read on the main one. Deliberately
+/// not observable: a view that wants it polls it once a frame inside a
+/// `TimelineView`, and nothing else is redrawn.
 final class VoiceMeter {
     private let lock = NSLock()
     private var target = 0.0

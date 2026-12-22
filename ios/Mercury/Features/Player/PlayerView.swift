@@ -228,8 +228,7 @@ struct ChapterMenu: View, Equatable {
     /// Everything but the closure, which is new on every pass and always does
     /// the same thing.
     nonisolated static func == (lhs: ChapterMenu, rhs: ChapterMenu) -> Bool {
-        lhs.segments.map(\.id) == rhs.segments.map(\.id)
-            && lhs.segments.map(\.startMs) == rhs.segments.map(\.startMs)
+        lhs.segments == rhs.segments
             && lhs.activeID == rhs.activeID
             && lhs.isEnabled == rhs.isEnabled
     }

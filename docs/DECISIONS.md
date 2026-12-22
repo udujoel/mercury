@@ -629,8 +629,9 @@ hosts' words, one colour a day. What changes:
   page wash (`AmbientBackground`) goes: a tint nobody noticed.
 - **One loud thing to a screen.** On Home it is the briefing card, in the
   player it is the stage. Everything round them is quieter than before, which
-  is how this stays simple: the player lost its caption, its ribbon of
-  chapters and its privacy note to one title that is also a menu.
+  is how this stays simple: the player's caption and its ribbon of
+  chapters became one title that is also a menu, and its privacy line moved
+  to Show notes.
 - **The app speaks in SF Rounded, heavy.** The greeting is no longer serif.
 - **Things move because of something.** The sun and the hosts follow the
   measured loudness of the audio (`VoiceMeter`), not a loop. Springs overshoot.
