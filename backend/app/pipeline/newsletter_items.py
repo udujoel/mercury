@@ -531,18 +531,16 @@ def _join(
     judged: dict[tuple[int, int], float],
     threshold: float,
 ) -> list[MergedStory]:
-    """Merge the pairs judged the same, surest first. One pair judged
-    different keeps two groups apart, and so does a newsletter in both: it told
-    them as two stories, and a third newsletter must not join them."""
+    """Merge the pairs judged the same, surest first. Every pair across
+    two groups has to be judged the same: one never asked about shares no
+    wording, was past the cap, or is two stories told by one newsletter."""
     group = {n: [n] for n in range(len(stories))}
-    outlets = [set(story.outlets) for story in stories]
     for (a, b), probability in sorted(judged.items(), key=lambda row: -row[1]):
         if probability < threshold:
             break
         left, right = group[a], group[b]
         if left is right or any(
-            outlets[x] & outlets[y]
-            or judged.get((min(x, y), max(x, y)), 1.0) < threshold
+            judged.get((min(x, y), max(x, y)), 0.0) < threshold
             for x in left
             for y in right
         ):

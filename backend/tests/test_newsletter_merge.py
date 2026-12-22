@@ -137,3 +137,11 @@ async def test_the_merge_leaves_the_judge_time_for_the_gates():
 
     await merge_same_event(merge_by_subject(FED), _Clock(None))
     assert seen[0] <= get_settings().judgment_briefing_budget_seconds / 2
+
+
+async def test_an_unanswered_pair_is_not_agreement():
+    def answer(a, b):
+        return None if {a, b} == {FED[0].headline, FED[2].headline} else 0.9
+
+    out = await merge_same_event(merge_by_subject(FED), _Judge(answer))
+    assert len(out) == 2
