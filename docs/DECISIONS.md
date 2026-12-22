@@ -616,7 +616,7 @@ loosen:
 
 ### Second amendment, 2026-12-22: bold and playful
 
-Du's brief after the polish above: "I want it to look bold and sleek but not
+The owner's brief after the polish above: "I want it to look bold and sleek but not
 complex-looking. needs to have the fun, playful feel and animation." That is a
 change of character, so this replaces parts of the register rather than
 loosening them. What stands: paper for anything you read, the serif for the

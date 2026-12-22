@@ -42,7 +42,7 @@ struct Sunrise: View {
             let voice = phase == .playing && isAlive ? level() : 0
             let bob = phase == .waiting && isAlive ? sin(time * 2.4) * 7 : 0
             ZStack {
-                SunRays(count: 22, spin: motion.allowsAmbientMotion ? time * 0.1 : 0, reach: voice)
+                SunRays(count: 22, spin: isAlive ? time * 0.1 : 0, reach: voice)
                     .foregroundStyle(theme.sun.color)
                     .frame(width: diameter * 1.55, height: diameter * 1.55)
                 Circle()

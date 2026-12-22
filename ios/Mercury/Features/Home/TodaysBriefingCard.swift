@@ -13,6 +13,7 @@ import SwiftUI
 struct TodaysBriefingCard: View {
     @Environment(\.dayTheme) private var theme
     @Environment(\.mercuryMotion) private var motion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// "Today's briefing", usually — but Home passes the actual day when
     /// what is on the device is older than today. A card that says "Today's"
@@ -94,7 +95,11 @@ struct TodaysBriefingCard: View {
                 // One word shrinks rather than breaks in the middle.
                 .lineLimit(heading.contains(" ") ? 3 : 1)
                 .minimumScaleFactor(0.5)
-            HStack(spacing: MercurySpace.snug) {
+            // Stacked at the sizes where a badge leaves the line no width.
+            let line = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: MercurySpace.snug))
+                : AnyLayout(HStackLayout(spacing: MercurySpace.snug))
+            line {
                 // The bobbing sun says this, except to someone who has asked
                 // for nothing to bob.
                 if isLoading, motion.reduceMotion {

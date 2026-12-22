@@ -47,6 +47,7 @@ struct PlayerView: View {
         // follows the stage rather than the phone's appearance.
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(theme.chrome, for: .navigationBar)
+        .background { if theme.chrome == .light { DarkStatusBar().accessibilityHidden(true) } }
         // Only while it plays: a chapter that changes because you chose it is
         // answered by the sound.
         .sensoryFeedback(trigger: playback.currentSegment?.id) { old, _ in
@@ -284,5 +285,45 @@ struct ChapterMenu: View, Equatable {
     NavigationStack {
         PlayerView()
             .environment(AppState())
+    }
+}
+
+/// Dark status bar text while this is on screen, in dark mode too.
+///
+/// UIKit asks the navigation controller, SwiftUI's always answers "default",
+/// and the screen inside is never asked. A window of its own is asked, so this
+/// puts an empty one, which takes no touches, over the app. Without it the
+/// clock is white on Friday's coral and Saturday's orange.
+private struct DarkStatusBar: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Anchor { Anchor() }
+    func updateUIViewController(_ controller: Anchor, context: Context) {}
+
+    final class Anchor: UIViewController {
+        private var overlay: UIWindow?
+
+        override func viewIsAppearing(_ animated: Bool) {
+            super.viewIsAppearing(animated)
+            guard overlay == nil, let scene = view.window?.windowScene else { return }
+            let window = Untouchable(windowScene: scene)
+            window.rootViewController = DarkContent()
+            window.windowLevel = .normal + 1
+            window.accessibilityElementsHidden = true
+            window.isHidden = false
+            overlay = window
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            overlay?.isHidden = true
+            overlay = nil
+        }
+    }
+
+    private final class DarkContent: UIViewController {
+        override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
+    }
+
+    private final class Untouchable: UIWindow {
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
     }
 }
