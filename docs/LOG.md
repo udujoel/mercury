@@ -2137,6 +2137,12 @@ story page's placeholder sun had its top sliced off: the mark scales by its
 longer side, and that banner is 140pt tall. Larger text sizes and smaller
 phones have not been looked at.
 
+**The system's bottom scroll edge effect does not protect a floating bar.**
+Story text showed through the mini player's top edge. `safeAreaBar` with a
+`.soft` edge was tried on iOS 27.2 and fades only from that edge down, so the
+line stayed legible. The bar now draws its own fade to paper, starting above
+it.
+
 **A tenth of a second of silence is not "playing".** `BrowseWhilePlayingTests`
 failed once in ten runs on a Mac. The likely cause is that its clip ran out
 before the check, so the clip is now ten seconds.

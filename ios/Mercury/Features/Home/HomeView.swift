@@ -284,7 +284,7 @@ struct HomeView: View {
             .toolbar {
                 ToolbarItem(placement: .principal) { wordmark }
             }
-            .floatingBottomBar {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 // Only when there is something to return to. This is the fix
                 // for the standing complaint that leaving the player
                 // restarted the briefing: it did, because the only way back
@@ -884,31 +884,6 @@ private struct TrailingToolbar<Rebuild: View, Settings: View>: ViewModifier {
             ToolbarItem(placement: .topBarTrailing) { rebuild }
             ToolbarItem(placement: .topBarTrailing) { settings }
         }
-    }
-}
-
-private extension View {
-    /// Pins a floating bar to the bottom, with the page fading out behind it.
-    ///
-    /// `safeAreaInset` only moves the page's end up. A scroll view does not
-    /// know a bar is there, so a line of story text ran at full strength into
-    /// the top edge of the glass and showed through it. On iOS 26
-    /// `safeAreaBar` tells it, and the system softens what passes underneath.
-    /// Earlier systems have no such effect, and draw the bar on a material.
-    ///
-    /// Guarded at compile time too, for the reason `TrailingToolbar` is.
-    @ViewBuilder
-    func floatingBottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            safeAreaBar(edge: .bottom, spacing: 0, content: bar)
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
-        } else {
-            safeAreaInset(edge: .bottom, spacing: 0, content: bar)
-        }
-        #else
-        safeAreaInset(edge: .bottom, spacing: 0, content: bar)
-        #endif
     }
 }
 
