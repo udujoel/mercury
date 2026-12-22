@@ -7,6 +7,8 @@ import SwiftUI
 /// coordinator, `durationMs` off the manifest — so this is a control that was
 /// missing rather than a capability that was.
 struct ScrubBar: View {
+    @Environment(\.mercuryMotion) private var motion
+
     let positionMs: Int
     let durationMs: Int
     /// False until there is audio in the engine. Defaulted so the preview and
@@ -27,7 +29,7 @@ struct ScrubBar: View {
     }
 
     var body: some View {
-        VStack(spacing: MercurySpace.snug) {
+        VStack(spacing: 0) {
             track
             timecodes
         }
@@ -39,7 +41,7 @@ struct ScrubBar: View {
         )
         // Swipe up/down on the scrubber moves by the same 15 seconds the skip
         // buttons do, so a VoiceOver user has a way to move through the
-        // briefing that does not require hitting a 2pt line.
+        // briefing that does not require hitting a 6pt line.
         .accessibilityAdjustableAction { direction in
             let delta = direction == .increment
                 ? PlayerTransport.skipInterval
@@ -53,23 +55,27 @@ struct ScrubBar: View {
     private var track: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
+            // One solid bar that thickens under the finger, with no handle.
+            // The handle was 10pt on a 2pt line, and a finger covers it.
+            let thickness: CGFloat = draggingMs == nil ? 6 : 12
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(MercuryColor.hairline.color)
-                    .frame(height: 2)
-                Capsule()
+                Rectangle()
+                    .fill(MercuryColor.inkFaint.color.opacity(0.28))
+                Rectangle()
                     .fill(MercuryColor.accent.color)
-                    .frame(width: max(width * progress, 0), height: 2)
-                Circle()
-                    .fill(MercuryColor.accent.color)
-                    .frame(width: 10, height: 10)
-                    .offset(x: max(width * progress - 5, -5))
+                    .frame(width: max(width * progress, 0))
             }
+            .frame(height: thickness)
+            .clipShape(Capsule())
+            // Not `resolve`: its substitute is a fade, and there is nothing
+            // here to fade, so under Reduce Motion it would still have
+            // animated the bar growing.
+            .animation(motion.reduceMotion ? nil : MercuryMotion.tap, value: draggingMs == nil)
             .frame(height: proxy.size.height, alignment: .center)
             .contentShape(Rectangle())
             .gesture(
                 // `minimumDistance: 0` so a tap anywhere on the line seeks
-                // there, which is what a 2pt target needs to be usable at all.
+                // there, which is what a 6pt target needs to be usable at all.
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         draggingMs = PlayerTransport.seekTarget(
@@ -91,7 +97,7 @@ struct ScrubBar: View {
             .disabled(!isEnabled)
             .opacity(isEnabled ? 1 : 0.4)
         }
-        // The line is 2pt; the gesture area is 44. A hairline you cannot hit
+        // The line is 6pt; the gesture area is 44. A hairline you cannot hit
         // is decoration.
         .frame(height: 44)
     }

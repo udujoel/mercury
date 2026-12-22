@@ -21,6 +21,7 @@ import SwiftUI
 /// the forward-skip button.
 struct TransportControls: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.mercuryMotion) private var motion
 
     let isPlaying: Bool
     let rate: Float
@@ -81,16 +82,17 @@ struct TransportControls: View {
     private var playButton: some View {
         Button(action: onTogglePlay) {
             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 26, weight: .medium))
+                .font(.system(size: 28, weight: .semibold))
+                .contentTransition(motion.reduceMotion ? .identity : .symbolEffect(.replace))
                 .foregroundStyle(MercuryColor.inkOnAccent.color)
                 // A FILL with a glyph on it, not ink — see the note in
                 // ChapterTabs. `inkOnAccent` is the token that exists for
                 // exactly this.
-                .frame(width: 64, height: 64)
+                .frame(width: 72, height: 72)
                 .background(Circle().fill(MercuryColor.accent.color))
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.mercuryPress)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(isPlaying ? "Pause" : "Play")
     }
@@ -98,7 +100,7 @@ struct TransportControls: View {
     private func skip(by delta: Int, symbol: String, label: String) -> some View {
         Button { onSkip(delta) } label: {
             Image(systemName: symbol)
-                .font(.system(size: 22, weight: .regular))
+                .font(.system(size: 26, weight: .regular))
                 .foregroundStyle(MercuryColor.ink.color)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

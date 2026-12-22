@@ -102,13 +102,16 @@ struct ChapterTabs: View {
                                  ? MercuryColor.inkOnAccent.color
                                  : MercuryColor.inkMuted.color)
                 .padding(.horizontal, MercurySpace.comfortable)
-                .frame(minHeight: 44)
+                .frame(minHeight: 36)
                 .background(
                     Capsule().fill(isActive
                                    ? MercuryColor.accent.color
                                    : MercuryColor.hairline.color)
                 )
-                .contentShape(Capsule())
+                // Drawn at 36 and tappable at 44, so the ribbon stops being
+                // the heaviest thing under the play button.
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(segment.label)

@@ -47,6 +47,17 @@ enum MercuryType {
     /// tells you this is the thing to read first.
     static let headline = Font.system(.title2, design: .default, weight: .bold)
 
+    /// A section's title on Home: "Today's desk", "The newsletters".
+    ///
+    /// These were 11pt all-caps eyebrows, quieter than the rows beneath them,
+    /// so a long page had nothing to scan by. The eyebrow stays for labels
+    /// inside a page or a card.
+    static let sectionTitle = Font.system(.title2, design: .default, weight: .bold)
+
+    /// A headline in a list. One step under `cardTitle`, so the lead story
+    /// is visibly the lead and not just the one with the bigger picture.
+    static let rowTitle = Font.system(.headline, design: .default, weight: .semibold)
+
     /// Long-form reading on a story page — the summary points and why it
     /// matters. One step up from `cardBody`, because this is the screen
     /// whose whole job is to be read rather than scanned.
@@ -103,6 +114,8 @@ extension MercuryType {
         ("transcript",    transcript,    .title2,      .serif,   .regular,  false),
         ("quote",         quote,         .body,        .serif,   .regular,  false),
         ("headline",      headline,      .title2,      .default, .bold,     false),
+        ("sectionTitle",  sectionTitle,  .title2,      .default, .bold,     false),
+        ("rowTitle",      rowTitle,      .headline,    .default, .semibold, false),
         ("reading",       reading,       .body,        .default, .regular,  false),
         ("cardTitle",     cardTitle,     .title3,      .default, .semibold, false),
         ("cardBody",      cardBody,      .subheadline, .default, .regular,  false),

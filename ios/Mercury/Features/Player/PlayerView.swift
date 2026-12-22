@@ -12,15 +12,16 @@ import SwiftUI
 struct PlayerView: View {
     @Environment(AppState.self) private var appState
 
+    /// Under full strength on purpose. The second host's name is set in the
+    /// accent, and over a full wash of its own hue it measures 4.48:1 on
+    /// paper, just under AA. `ContrastTests` holds this value to 4.5.
+    nonisolated static let washIntensity = 0.6
+
     var body: some View {
         let playback = appState.playback
         let manifest = appState.manifest
 
         VStack(spacing: 0) {
-            Rectangle()
-                .fill(MercuryColor.accent.color)
-                .frame(height: 2)
-
             TranscriptView(
                 // `renderedTurns`, not `turns`. A turn whose TTS failed keeps
                 // sentinel timings and is excluded from the audio, so showing
@@ -36,6 +37,18 @@ struct PlayerView: View {
                 }
             )
             .frame(maxHeight: .infinity)
+            // The script fades out at both ends. It used to be cut through
+            // the middle of a line, directly against the caption below, and a
+            // rule was needed to say where one stopped.
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: MercurySpace.generous)
+                    Rectangle().fill(.black)
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: MercurySpace.major)
+                }
+            }
 
             VStack(spacing: MercurySpace.comfortable) {
                 // Where you are, centred, directly under the script — the
@@ -47,10 +60,6 @@ struct PlayerView: View {
                         in: manifest?.segments ?? []
                     )
                 )
-
-                Rectangle()
-                    .fill(MercuryColor.hairline.color)
-                    .frame(height: 1)
 
                 ScrubBar(
                     positionMs: playback.positionMs,
@@ -91,7 +100,7 @@ struct PlayerView: View {
             }
             .padding(.bottom, MercurySpace.snug)
         }
-        .background(MercuryColor.surface.color.ignoresSafeArea())
+        .background { PlayerBackdrop() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { masthead }
@@ -183,6 +192,18 @@ struct PlayerView: View {
             .foregroundStyle(MercuryColor.inkFaint.color)
             .frame(maxWidth: .infinity)
             .accessibilityLabel("This briefing is private to this device")
+    }
+}
+
+/// The player's washed page, as a view with nothing in it that can change.
+///
+/// `PlayerView`'s body runs twenty times a second while audio plays. Built
+/// inline there, `AmbientBackground` got a new `date` on every pass, so
+/// SwiftUI could not skip it and re-rendered a full-screen mesh each time.
+private struct PlayerBackdrop: View {
+    var body: some View {
+        AmbientBackground(seed: "briefing", intensity: PlayerView.washIntensity)
+            .ignoresSafeArea()
     }
 }
 

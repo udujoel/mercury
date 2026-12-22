@@ -36,6 +36,29 @@ final class ResumePositionTests: XCTestCase {
         XCTAssertEqual(resumed, 13500)
     }
 
+    /// Home draws this before any audio is loaded. After a relaunch it drew a
+    /// half-heard briefing as unplayed, then jumped when play resumed it.
+    @MainActor
+    func testTheSavedPositionIsReadableBeforeAnythingIsLoaded() async throws {
+        let store = BriefingStore(modelContainer: try makeInMemoryContainer())
+        let half = manifest(generatedAt: Date(), durationMs: 360_000)
+        let state = AppState(api: RecordingAPI(manifestResult: .success(half)))
+
+        let withoutStore = await state.savedPositionMs(for: half)
+        XCTAssertEqual(withoutStore, 0)
+
+        state.store = store
+        try await store.save(half, localAudioPath: nil)
+        try await store.updateResumePosition(briefingId: half.briefingId, positionMs: 240_000)
+        let saved = await state.savedPositionMs(for: half)
+        XCTAssertEqual(saved, 240_000)
+
+        // Heard to the end starts over, so the bar must be empty too.
+        try await store.updateResumePosition(briefingId: half.briefingId, positionMs: 359_000)
+        let finished = await state.savedPositionMs(for: half)
+        XCTAssertEqual(finished, 0)
+    }
+
     // MARK: - Regression: the store must be READ, not only written
 
     /// cubic: everything went into the store and nothing ever came back

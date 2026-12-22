@@ -282,3 +282,10 @@ final class TranscriptScriptTests: XCTestCase {
         XCTAssertNil(TranscriptScript.segmentCaption(label: nil, position: (3, 7)))
     }
 }
+
+extension TranscriptScriptTests {
+    func testABareLetterIsLabelledAsAHostAndANameIsLeftAlone() {
+        XCTAssertEqual(TranscriptScript.speakerLabel("A"), "Host A")
+        XCTAssertEqual(TranscriptScript.speakerLabel("Maya"), "Maya")
+    }
+}

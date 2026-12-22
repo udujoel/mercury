@@ -1223,6 +1223,16 @@ final class AppState {
         playback.play()
     }
 
+    /// Where pressing play on this briefing would start, for showing progress
+    /// before anything is loaded. The same rule `startPlayback` applies, so
+    /// what is drawn is what happens.
+    @MainActor
+    func savedPositionMs(for manifest: BriefingManifest) async -> Int {
+        guard let store else { return 0 }
+        let saved = try? await store.resumePositionMs(for: manifest.briefingId)
+        return Self.resumeTarget(savedMs: saved ?? nil, durationMs: manifest.durationMs) ?? 0
+    }
+
     private func wirePersistence(for briefingId: String) {
         playback.onPositionPersist = { [weak self] positionMs in
             guard let store = self?.store else { return }

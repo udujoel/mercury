@@ -34,6 +34,10 @@ struct TodaysBriefingCard: View {
     /// What this briefing was made without, as a sentence — see
     /// `BriefingHealth`. Nil on a healthy morning, which is most of them.
     var notice: String? = nil
+    /// The shape of the briefing, drawn under the title. Empty before there
+    /// is a manifest, and then nothing is drawn.
+    var chapters: [BriefingChapters.Chapter] = []
+    var positionMs: () -> Int = { 0 }
     let onPlay: () -> Void
     let onRetry: () -> Void
 
@@ -46,13 +50,12 @@ struct TodaysBriefingCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(MercurySpace.comfortable)
-        .mercuryCard(.raised)
+        .padding(MercurySpace.gutter)
+        // Tinted, because it is what the page is for, and with the same seed
+        // as the player's page so opening it keeps the colour. The wash is
+        // always there; the ring below is what says "this one is new".
+        .mercuryCard(.raised, tintSeed: "briefing")
         .overlay {
-            // A ring rather than a fill: ADR-012's register is ink on paper
-            // and the accent appears twice on this page by design. Tinting
-            // the whole card would make the freshest thing on screen the
-            // loudest, which is a different claim from "this is new".
             if isFresh {
                 RoundedRectangle(cornerRadius: MercuryColor.cardCornerRadius,
                                  style: .continuous)
@@ -70,39 +73,45 @@ struct TodaysBriefingCard: View {
 
     private var action: some View {
         Button(action: onPlay) {
-            layout {
-                glyph
-                VStack(alignment: .leading, spacing: MercurySpace.tight) {
-                    Text(title)
-                        .font(MercuryType.cardTitle)
-                        .foregroundStyle(MercuryColor.ink.color)
-                    Text(subtitle)
-                        .font(MercuryType.figureCaption)
-                        .foregroundStyle(MercuryColor.inkMuted.color)
-                    if isFresh {
-                        Text("Rebuilt from your latest mail")
-                            .font(MercuryType.figureCaption)
-                            .foregroundStyle(MercuryColor.accent.color)
-                    }
-                    // Muted ink, not the accent and not red. The briefing
-                    // shipped and is worth playing (rule 7); this says what
-                    // it lacks so nobody waits for a segment that is not
-                    // coming, and it is quieter than the play button by
-                    // design.
-                    if let notice, !isLoading {
-                        Label(notice, systemImage: "info.circle")
+            VStack(alignment: .leading, spacing: MercurySpace.comfortable) {
+                layout {
+                    glyph
+                    VStack(alignment: .leading, spacing: MercurySpace.tight) {
+                        Text(title)
+                            .font(MercuryType.headline)
+                            .foregroundStyle(MercuryColor.ink.color)
+                            .multilineTextAlignment(.leading)
+                        Text(subtitle)
                             .font(MercuryType.figureCaption)
                             .foregroundStyle(MercuryColor.inkMuted.color)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, MercurySpace.hair)
+                        if isFresh {
+                            Text("Rebuilt from your latest mail")
+                                .font(MercuryType.figureCaption)
+                                .foregroundStyle(MercuryColor.accent.color)
+                        }
+                        // Muted ink, not the accent and not red. The briefing
+                        // shipped and is worth playing (rule 7); this says what
+                        // it lacks so nobody waits for a segment that is not
+                        // coming, and it is quieter than the play button by
+                        // design.
+                        if let notice, !isLoading {
+                            Label(notice, systemImage: "info.circle")
+                                .font(MercuryType.figureCaption)
+                                .foregroundStyle(MercuryColor.inkMuted.color)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, MercurySpace.hair)
+                        }
                     }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                if !chapters.isEmpty {
+                    ChapterProgress(chapters: chapters, positionMs: positionMs)
+                }
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.mercuryPress)
         .disabled(isLoading)
         .accessibilityLabel(isPlaying ? "\(title), playing" : "Play \(title.lowercased())")
         .accessibilityValue(isLoading ? subtitle
@@ -121,20 +130,20 @@ struct TodaysBriefingCard: View {
     @ViewBuilder
     private var glyph: some View {
         ZStack {
+            // The same filled disc as the player's own play button, so the
+            // two read as one control. `inkOnAccent` over the accent is
+            // measured in `ContrastTests`.
+            Circle().fill(MercuryColor.accent.color)
             if isLoading {
                 ProgressView()
-                    .tint(MercuryColor.accent.color)
+                    .tint(MercuryColor.inkOnAccent.color)
             } else {
-                // The second and last appearance of the day's accent on this
-                // screen. Drawn as ink rather than as a filled disc: the
-                // accents are pinned to clear 4.5:1 as FOREGROUND on paper
-                // (ADR-012), which is the contrast this relies on.
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.title2)
-                    .foregroundStyle(MercuryColor.accent.color)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(MercuryColor.inkOnAccent.color)
             }
         }
-        .frame(width: 44, height: 44)
+        .frame(width: 56, height: 56)
         .accessibilityHidden(true)
     }
 
@@ -180,16 +189,101 @@ struct TodaysBriefingCard: View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: MercurySpace.snug) { content() }
         } else {
-            HStack(spacing: MercurySpace.base) { content() }
+            HStack(spacing: MercurySpace.comfortable) { content() }
         }
+    }
+}
+
+// MARK: - Chapters
+
+/// The briefing's segments as lengths, for the bar on the card.
+///
+/// Pure and separate from the view for the same reason as `BriefingDigest`.
+enum BriefingChapters {
+    struct Chapter: Identifiable, Equatable {
+        let startMs: Int
+        let endMs: Int
+
+        /// Unique, because zero-length chapters are dropped below.
+        var id: Int { startMs }
+        var lengthMs: Int { endMs - startMs }
+
+        /// How much of this chapter has been heard, 0 to 1.
+        func fill(atMs ms: Int) -> Double {
+            guard lengthMs > 0 else { return 0 }
+            return min(max(Double(ms - startMs) / Double(lengthMs), 0), 1)
+        }
+    }
+
+    static func chapters(in manifest: BriefingManifest?) -> [Chapter] {
+        guard let manifest else { return [] }
+        return chapters(starts: manifest.segments.map(\.startMs),
+                        durationMs: manifest.durationMs)
+    }
+
+    static func chapters(starts: [Int], durationMs: Int) -> [Chapter] {
+        let sorted = starts.sorted()
+        return sorted.enumerated().compactMap { index, start in
+            let end = index + 1 < sorted.count ? sorted[index + 1] : durationMs
+            return end > start ? Chapter(startMs: start, endMs: end) : nil
+        }
+    }
+
+    /// Each chapter's width, sharing what the gaps leave in proportion to
+    /// its length.
+    static func widths(_ chapters: [Chapter], total: CGFloat, gap: CGFloat) -> [CGFloat] {
+        let length = chapters.reduce(0) { $0 + $1.lengthMs }
+        guard length > 0 else { return [] }
+        let usable = max(total - gap * CGFloat(chapters.count - 1), 0)
+        return chapters.map { usable * CGFloat($0.lengthMs) / CGFloat(length) }
+    }
+}
+
+/// One capsule per chapter, filling as the briefing plays.
+///
+/// Shows the shape of the morning before you press play, and how far in you
+/// are afterwards. Decorative to VoiceOver: the card already says the length
+/// and the player says the position.
+struct ChapterProgress: View {
+    let chapters: [BriefingChapters.Chapter]
+    /// Called in `body`, so playback ticks redraw this and nothing above it.
+    let positionMs: () -> Int
+
+    private static let gap: CGFloat = 3
+
+    var body: some View {
+        let position = positionMs()
+        GeometryReader { proxy in
+            let widths = BriefingChapters.widths(
+                chapters, total: proxy.size.width, gap: Self.gap)
+            HStack(spacing: Self.gap) {
+                ForEach(Array(chapters.enumerated()), id: \.element.id) { index, chapter in
+                    let width = index < widths.count ? widths[index] : 0
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(MercuryColor.inkFaint.color.opacity(0.28))
+                        Rectangle()
+                            .fill(MercuryColor.accent.color)
+                            .frame(width: width * chapter.fill(atMs: position))
+                    }
+                    .frame(width: width)
+                    .clipShape(Capsule())
+                }
+            }
+        }
+        .frame(height: 5)
+        .accessibilityHidden(true)
     }
 }
 
 #Preview("Ready") {
     VStack(spacing: 20) {
         TodaysBriefingCard(title: "Today's briefing", state: .ready,
-                           summary: "6 min · 14 sources",
-                           isPlaying: false, onPlay: {}, onRetry: {})
+                           summary: "6 min · 14 sources", isPlaying: false,
+                           chapters: BriefingChapters.chapters(
+                               starts: [0, 20_000, 60_000, 150_000, 330_000],
+                               durationMs: 360_000),
+                           positionMs: { 100_000 },
+                           onPlay: {}, onRetry: {})
         TodaysBriefingCard(title: "Today's briefing", state: .loading, summary: nil,
                            isPlaying: false, onPlay: {}, onRetry: {})
         // The 2026-09-01 morning, with the OAuth token expired.

@@ -29,37 +29,50 @@ struct CorroboratedSection: View {
                     .padding(.bottom, MercurySpace.snug)
             }
 
-            ForEach(visible) { item in
-                Button { onSelect(item.story) } label: {
-                    VStack(alignment: .leading, spacing: MercurySpace.tight) {
-                        Text(item.story.headline)
-                            .font(MercuryType.cardBody)
-                            .foregroundStyle(MercuryColor.ink.color)
-                            .multilineTextAlignment(.leading)
-
-                        // Named, not counted. "3 sources" asks the reader to
-                        // trust the number; naming them lets the reader judge
-                        // it, which is the point of a corroboration claim.
-                        HStack(alignment: .top, spacing: MercurySpace.snug) {
-                            SourceStack(outlets: item.outlets)
-                            Text(CorroboratedStories.attribution(item.outlets))
-                                .font(MercuryType.figureCaption)
-                                .foregroundStyle(MercuryColor.inkFaint.color)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(visible) { item in
+                    Button { onSelect(item.story) } label: {
+                        VStack(alignment: .leading, spacing: MercurySpace.tight) {
+                            Text(item.story.headline)
+                                .font(MercuryType.cardBody)
+                                .foregroundStyle(MercuryColor.ink.color)
                                 .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, MercurySpace.snug)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
 
-                if item.id != visible.last?.id {
-                    Divider().overlay(MercuryColor.hairline.color)
+                            // Named, not counted. "3 sources" asks the reader to
+                            // trust the number; naming them lets the reader judge
+                            // it, which is the point of a corroboration claim.
+                            HStack(alignment: .firstTextBaseline, spacing: MercurySpace.snug) {
+                                SourceStack(outlets: item.outlets)
+                                    // The marks are taller than the caption, so
+                                    // aligned by their tops they hung below it.
+                                    // This centres them on the capitals of the
+                                    // first line; a fifth of the mark is half a
+                                    // capital's height, and both scale together.
+                                    .alignmentGuide(.firstTextBaseline) { d in
+                                        d[VerticalAlignment.center] + d.height * 0.21
+                                    }
+                                Text(CorroboratedStories.attribution(item.outlets))
+                                    .font(MercuryType.figureCaption)
+                                    .foregroundStyle(MercuryColor.inkFaint.color)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, MercurySpace.base)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+
+                    if item.id != visible.last?.id {
+                        Divider().overlay(MercuryColor.hairline.color)
+                    }
                 }
             }
+            .padding(.horizontal, MercurySpace.comfortable)
+            .padding(.vertical, MercurySpace.tight)
+            .mercuryCard(.raised)
 
             let hidden = items.count - visible.count
             if hidden > 0 {

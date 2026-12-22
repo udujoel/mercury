@@ -66,7 +66,10 @@ struct TranscriptView: View {
                 // Half a screen of air at each end, so the first and last
                 // lines can still reach the reading position rather than
                 // stopping at the edge of the scroll view.
-                .padding(.vertical, MercurySpace.section)
+                .padding(.top, MercurySpace.section)
+                // At least the height of the fade `PlayerView` masks over the
+                // foot of the script, or the last line can never leave it.
+                .padding(.bottom, MercurySpace.major)
             }
             .onChange(of: activeTurn?.id) { _, id in
                 guard let id else { return }
@@ -100,12 +103,12 @@ struct TranscriptView: View {
 
         VStack(alignment: .leading, spacing: MercurySpace.tight) {
             if TranscriptScript.showsSpeaker(at: index, in: turns) {
-                Text(turn.speaker)
+                Text(TranscriptScript.speakerLabel(turn.speaker))
                     .font(MercuryType.eyebrow)
                     .textCase(.uppercase)
                     .tracking(0.6)
                     .foregroundStyle(speakerColor(turn.speaker).color)
-                    .accessibilityLabel("Host \(turn.speaker)")
+                    .accessibilityLabel(TranscriptScript.speakerLabel(turn.speaker))
             }
 
             text(turn, state: state)
@@ -131,7 +134,7 @@ struct TranscriptView: View {
         // moving, a 220ms fade on it is imperceptible; the wobble was not.
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("\(turn.speaker): \(turn.text)")
+        .accessibilityLabel("\(TranscriptScript.speakerLabel(turn.speaker)): \(turn.text)")
         .accessibilityValue(state == .speaking ? "Now playing" : "")
         .accessibilityHint(isEnabled ? "Plays from this line" : "")
     }

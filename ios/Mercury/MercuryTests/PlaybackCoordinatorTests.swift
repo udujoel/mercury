@@ -562,8 +562,10 @@ final class FailedLoadTests: XCTestCase {
         testCase.addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
         let file = try AVAudioFile(forWriting: url, settings: format.settings)
-        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_410)!
-        buffer.frameLength = 4_410
+        // Ten seconds. At a tenth of one, a slow audio start let the clip end
+        // before a test could check that it was still playing.
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 441_000)!
+        buffer.frameLength = 441_000
         try file.write(from: buffer)
         return url
     }

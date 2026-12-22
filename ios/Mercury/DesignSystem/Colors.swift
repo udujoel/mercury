@@ -113,9 +113,14 @@ enum MercuryColor {
     // MARK: - Geometry
 
     /// Card corner radius. 28 came from PRD 3.3's Huxe-derived deck; the
-    /// editorial register wants a squarer card, and 20 reads as paper rather
-    /// than as a widget at the sizes task 2 uses.
-    static let cardCornerRadius: CGFloat = 20
+    /// first editorial pass went to 20. 24 since the 2026-12 polish: sections
+    /// are grouped in cards now, and beside the system's own rounder iOS 26
+    /// chrome a 20pt corner read as the older of the two.
+    static let cardCornerRadius: CGFloat = 24
+
+    /// Pictures: a thumbnail in a row. Tighter than a card, because the same
+    /// radius on an 80pt square is most of the way to a circle.
+    static let thumbnailCornerRadius: CGFloat = 14
 
     // MARK: - Testing seam
 
