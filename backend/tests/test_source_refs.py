@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from app.core.schemas import CalendarEvent, Item, Segment, SourceType, Turn
+from app.core.schemas import CalendarEvent, Item, Segment, SourceType, Story, Turn
 from app.pipeline.script_chain import _build_source_refs, _mentions
 
 
@@ -288,3 +288,47 @@ def test_two_events_sharing_a_title_produce_two_distinguishable_refs():
 
     assert len(refs) == 2
     assert {r.item_id for r in refs} == {"ev-morning", "ev-afternoon"}
+
+
+# ── stories told over several turns ───────────────────────────
+
+
+def _news(title: str, cluster_id: str) -> Story:
+    item = Item(
+        source_type=SourceType.RSS,
+        source_name="Outlet",
+        title=title,
+        timestamp=datetime(2026, 12, 22, tzinfo=UTC),
+    )
+    return Story(cluster_id=cluster_id, canonical=item, members=[item])
+
+
+MARADONA = "Maradona medical team sentenced to prison over footballer's death"
+RUBIALES = "Rubiales conviction upheld by Spanish Supreme Court"
+
+
+def _told(*lines: tuple[str, bool]) -> list[Turn]:
+    return [
+        Turn(speaker="A", segment=Segment.WORLD, text=text, starts_story=starts)
+        for text, starts in lines
+    ]
+
+
+def test_a_story_retold_over_several_turns_is_marked_once_where_it_starts():
+    turns = _told(
+        ("An Argentine court has handed down terms of up to ten years.", True),
+        ("They looked after Diego Maradona, and the court blamed the team.", False),
+        ("Prison, then, for a medical failure. His death was in 2020.", False),
+        ("In Spain, the Supreme Court has upheld the Rubiales conviction.", True),
+    )
+    stories = [_news(RUBIALES, "r"), _news(MARADONA, "m")]
+    refs = _build_source_refs(turns, [], [], stories)
+    assert [(r.turn_index, r.cluster_id) for r in refs] == [(0, "m"), (3, "r")]
+
+
+def test_a_stretch_that_matches_no_headline_is_left_unmarked():
+    turns = _told(
+        ("Elsewhere, a storm is moving up the coast.", True),
+        ("The court will not sit this week because of it.", False),
+    )
+    assert _build_source_refs(turns, [], [], [_news(RUBIALES, "r")]) == []
