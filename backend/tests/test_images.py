@@ -898,9 +898,9 @@ def test_the_default_voices_match_the_host_names():
     # ElevenLabs fails — so the first time the fallback ran for real, it
     # ran backwards.
     #
-    # Google's en-US Neural2 set: A, D, I, J are male; C, E, F, G, H female.
-    assert s.tts_voice_host_a == "en-US-Neural2-F", "Mara is a woman"
-    assert s.tts_voice_host_b == "en-US-Neural2-D", "Theo is a man"
+    # From Google's Chirp 3: HD voice table: Kore is female, Achird male.
+    assert s.tts_voice_host_a == "en-US-Chirp3-HD-Kore", "Mara is a woman"
+    assert s.tts_voice_host_b == "en-US-Chirp3-HD-Achird", "Theo is a man"
 
 
 def test_a_tilde_credentials_path_is_expanded(monkeypatch, tmp_path):
@@ -951,13 +951,13 @@ def test_the_music_files_are_actually_in_the_repository():
 
 
 @pytest.mark.asyncio
-async def test_music_moves_every_timing_by_exactly_the_intro_length():
+async def test_music_moves_every_timing_by_the_same_amount():
     """The failure ADR-006 named, asserted rather than reasoned about.
 
-    Every `start_ms` is an offset into the finished file. Prepending eight
-    seconds of intro must move every turn, every chapter boundary AND every
-    word timing by exactly eight seconds — no more, no less, and all of them
-    together.
+    Every `start_ms` is an offset into the finished file. The first host
+    starts over the last `DUCK_MS` of the intro, so every turn, every chapter
+    boundary AND every word timing must move by the rest of it — no more, no
+    less, and all of them together.
 
     Getting this wrong is invisible today and glaring the moment word-level
     highlighting is on, because the words light up ahead of the voice.
@@ -965,7 +965,7 @@ async def test_music_moves_every_timing_by_exactly_the_intro_length():
     from app.core.providers import Speech, WordTiming
     from app.core.schemas import Segment, Turn
     from app.providers.fake_tts import FakeTTSProvider
-    from app.synthesis.music import load_music_set
+    from app.synthesis.music import DUCK_MS, load_music_set
     from app.synthesis.stitch import synthesize_briefing
 
     class _TimedTTS:
@@ -1005,7 +1005,7 @@ async def test_music_moves_every_timing_by_exactly_the_intro_length():
 
     paper = load_music_set("paper")
     assert paper is not None and paper.intro is not None
-    intro_ms = len(paper.intro)
+    intro_ms = len(paper.intro) - DUCK_MS
     assert intro_ms > 1000, "the intro should be real audio, not a stub"
 
     # Turns moved by the intro, and by nothing else.
@@ -1025,81 +1025,6 @@ async def test_music_moves_every_timing_by_exactly_the_intro_length():
         with_music.turns[0].words[0].start_ms
         == without.turns[0].words[0].start_ms + intro_ms
     )
-
-
-def test_the_bed_ducks_under_the_voice_without_moving_a_single_timing():
-    """The mix changes; the arithmetic does not.
-
-    The roadmap asked for the music to recede under the first and last turns
-    rather than stop dead. Both obvious ways of doing that move every timing
-    in the manifest — a crossfade shortens the file, appending a tail
-    lengthens it — which is the ADR-006 failure wearing a nicer coat.
-
-    So this asserts BOTH halves, because either alone passes for the wrong
-    reason: the length must be untouched, and the audio must actually have
-    changed. A duck that no-ops satisfies the first on its own.
-    """
-    from pydub.generators import Sine
-
-    from app.synthesis.music import DUCK_MS, MusicSet
-    from app.synthesis.stitch import _duck
-
-    # Real signal, not silence. The first cut of this test built the bed
-    # from `AudioSegment.silent().apply_gain(-1)` — and gained silence is
-    # still silence, so overlaying it produced byte-identical audio and the
-    # test failed against a duck that was working perfectly. A fixture that
-    # cannot demonstrate the thing it is asserting is worse than no test.
-    intro = Sine(440).to_audio_segment(duration=3000)
-    outro = Sine(330).to_audio_segment(duration=3000)
-    voice = Sine(220).to_audio_segment(duration=8000)
-    combined = intro + voice
-
-    music = MusicSet(name="test", intro=intro, outro=outro, interlude=None)
-    ducked, outro_played_ms = _duck(combined, music, intro_ms=len(intro))
-
-    # What the caller must not append twice. The outro's opening is heard
-    # under the sign-off; appending the whole outro afterwards restarts it
-    # at full level, which stutters more audibly than the hard cut this
-    # replaced.
-    assert outro_played_ms == DUCK_MS
-
-    assert len(ducked) == len(combined), (
-        "the file length must not move — every manifest offset is measured "
-        "against it"
-    )
-    assert (
-        ducked[: len(intro)].raw_data == combined[: len(intro)].raw_data
-    ), "the intro itself is untouched; only what follows it is mixed into"
-    assert (
-        ducked[len(intro) : len(intro) + DUCK_MS].raw_data
-        != combined[len(intro) : len(intro) + DUCK_MS].raw_data
-    ), "the bed must actually be audible under the first turn"
-    assert (
-        ducked[-DUCK_MS:].raw_data != combined[-DUCK_MS:].raw_data
-    ), "and under the last one"
-
-
-def test_a_briefing_too_short_to_duck_is_returned_unharmed():
-    """A mixing nicety must never be able to cost the morning (rule 7)."""
-    from pydub import AudioSegment
-
-    from app.synthesis.music import MusicSet
-    from app.synthesis.stitch import _duck
-
-    music = MusicSet(
-        name="test",
-        intro=AudioSegment.silent(duration=3000),
-        outro=AudioSegment.silent(duration=3000),
-        interlude=None,
-    )
-
-    empty, played = _duck(AudioSegment.silent(duration=0), music, intro_ms=0)
-    assert len(empty) == 0 and played == 0
-
-    # An intro and nothing after it: there is no voice to duck under.
-    only_intro = AudioSegment.silent(duration=3000)
-    kept, _ = _duck(only_intro, music, intro_ms=3000)
-    assert len(kept) == 3000
 
 
 @pytest.mark.asyncio
@@ -1156,7 +1081,7 @@ async def test_an_interlude_shifts_everything_after_the_segment_it_opens():
     """
     from app.core.schemas import Segment, Turn
     from app.providers.fake_tts import FakeTTSProvider
-    from app.synthesis.music import load_music_set
+    from app.synthesis.music import DUCK_MS, INTERLUDE_TAIL_MS, load_music_set
     from app.synthesis.stitch import synthesize_briefing
 
     def turns():
@@ -1176,8 +1101,8 @@ async def test_an_interlude_shifts_everything_after_the_segment_it_opens():
     _, with_music, _ = await synthesize_briefing(turns(), music_set="paper", **common)
 
     paper = load_music_set("paper")
-    intro_ms = len(paper.intro)
-    interlude_ms = len(paper.interlude)
+    intro_ms = len(paper.intro) - DUCK_MS
+    interlude_ms = len(paper.interlude) - INTERLUDE_TAIL_MS
 
     # The first turn moves by the intro alone — nothing precedes it.
     assert with_music.turns[0].start_ms == without.turns[0].start_ms + intro_ms

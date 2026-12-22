@@ -195,7 +195,7 @@ class RunCensus:
                     # A DEGRADED run still shipped, so nobody is looking at
                     # a red run to explain it. A FAILING one does not need
                     # a second panel competing with its own traceback.
-                    _annotate(
+                    annotate(
                         f"{stage.name} received {stage.took} item(s) and "
                         f"produced nothing, after {because}"
                     )
@@ -223,7 +223,7 @@ class RunCensus:
             # `::warning::` annotates the run WITHOUT failing it. Rule 7
             # applies to the instrumentation: a starved stage is a defect
             # worth shouting about, not a reason to lose the morning.
-            _annotate(
+            annotate(
                 f"{stage.name} received {stage.took} item(s) and produced "
                 f"nothing — this stage may not be wired to anything"
             )
@@ -259,7 +259,7 @@ def _detail_of(failure: BaseException) -> str:
     # Collapsed to ONE LINE first. A multi-line message split the stage
     # name from "probably a consequence rather than a wiring defect", in a
     # module whose entire thesis is being legible inside 4,000 lines of pip
-    # output — and `_annotate` only escapes newlines it is handed directly.
+    # output — and `annotate` only escapes newlines it is handed directly.
     detail = " ".join(str(failure).split())[:200]
     if not detail:
         # `asyncio.CancelledError()` really does stringify to "", and
@@ -276,7 +276,7 @@ def _detail_of(failure: BaseException) -> str:
     return detail
 
 
-def _annotate(message: str) -> None:
+def annotate(message: str) -> None:
     """A GitHub Actions warning annotation, when running in Actions.
 
     Silent elsewhere: a developer running `app.cli generate` locally does

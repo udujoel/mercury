@@ -2202,6 +2202,51 @@ wrong in both directions, and no single number fixes that.
 monthly quota reset, then ran out. "401 on every run" (task 56) is true for
 about three weeks in four.
 
+## 2026-12-22 - why the briefings were thin, and the rebuild (tasks 64, 65)
+
+The owner asked for a delivery that is "richer and not surface", and for work
+on how it sounds. Read against one production run (50884342253, 21 December):
+183 articles and 31 emails became 196 stories, 4 reached the world segment,
+and the draft came back at 798 output tokens. The show ran for 3 minutes 6.
+
+**The model change explains the drop, not the shallowness.** For each world
+story the hosts were given 700 characters of one article. Other outlets'
+versions were counted ("covered by 5 sources") and never shown, and the
+research that enriches the desk's cards ran after the script was written, so
+the hosts never saw it. A better model on that input writes better sentences
+about the same nothing. They now get most of the lead article, up to three
+other outlets' accounts, and a cited background paragraph on each world story.
+
+**One more call for a thin segment, rather than "write more".** Asked for a
+whole briefing, a small model writes every part briefly. Asked for one
+segment with the same sources, it has room. It runs only for a segment that
+has material, because more words about nothing is an invention (rule 3), and
+a rewrite is kept only if it is longer and still has two voices.
+
+**The revision was held to a rule the draft never met.** Now it is compared
+with the draft it would replace. A briefing under 70% of its length on a day
+with news puts a warning on the run.
+
+**The model is chosen now.** `gemini-3.5-flash-lite` with thinking set to
+high, and `LLM_MODEL` as an Actions variable to change it without a commit.
+The provider speaks REST because the old SDK cannot set a thinking level. It
+logs the model that answered and warns when that is not the one asked for.
+That Google swapped the model on 1 December is still other people's
+reporting, not something its own pages confirmed.
+
+**The voice.** ElevenLabs had 5 credits left of 10,000, so Google was reading
+everything, with Neural2. Chirp 3: HD is the same API and key, and its first
+million characters a month are free. We expect about 400,000.
+
+**The sound had a real fault under the taste question.** Every clip was
+gained to an average of -16 dBFS. Speech peaks well above its average, so
+peaks could pass full scale and be flattened. Music sat 11 to 16 dB under the
+voices, which is why it never read as a theme. Clips are now mixed with
+headroom and the finished file is brought to about -16 LUFS. Measured offline
+on a synthetic voice: -16.2 LUFS, peak -2.2 dBFS, theme and voices within
+1 dB. Nobody has listened to that measurement, and numbers cannot say whether
+it sounds good; the ten second test still has to.
+
 ## Standing facts worth not rediscovering
 
 - **The Worker has no CI deploy.** Merging is not shipping. A route on `main`

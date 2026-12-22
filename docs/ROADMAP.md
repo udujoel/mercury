@@ -1000,33 +1000,20 @@ listed here.
       GitHub token is what expired. It should reach the phone directly, and
       `/status` should carry the last dispatch's outcome so the app can say
       "the morning run could not start" instead of showing an old briefing.
-- [ ] 64. **Move off `gemini-2.5-flash`, and pin what answers.** Every run
-      from 2 December used zero thinking tokens, against a median of about
-      28,000 before, with no change on our side. Several write-ups say Google
-      has answered that model name with Gemini 3.5 Flash-Lite since
-      1 December; the copies of Google's own pages we could read are older
-      than that, so check the current one first. Choose a model on
-      purpose and set its thinking level, log the model version each
-      response reports, and warn when it isn't the one configured.
-      `google-generativeai` is no longer maintained and may not be able to
-      set a thinking level, so expect to move to `google-genai`. The monthly
-      spend cap decides how far to go: it stopped every briefing from 26 to
-      30 October. At about 65,000 tokens in and 38,000 out a run, two runs a
-      day, Flash-Lite with thinking back on is roughly $7 a month and
-      Gemini 3.8 Flash roughly $23 at its January 2027 price. Those are
-      estimates from list prices and leave out the research calls. Try
-      Flash-Lite with a higher thinking level first. It changes the script
-      as much as a prompt change would, so it needs task 61.
-- [ ] 65. **A short script must not ship silently.** Median audio fell from
-      7.7 minutes to 3.4 on 2 December, for a "standard" length budgeted at
-      1,050 words. The revise pass was rejected in all 28 runs since, and
-      the draft shipped in its place every time. `_is_valid_script` is
-      applied to the revision and not to the draft, so a revision is thrown
-      away for being short in favour of a draft nothing measured. Measure
-      both, ask once for a longer draft when it is under budget, keep the
-      better of the two, and have the census warn when audio lands far under
-      the length that was asked for. Separate from task 64: the model caused
-      this one, but the missing check is why nobody was told.
+- [x] 64. **Choose the script model, and say what answered.** Done:
+      `gemini-3.5-flash-lite` with thinking on high, over REST, because
+      `google-generativeai` cannot set a thinking level. The run log names
+      the model that answered and warns when it is not the one asked for.
+      `LLM_MODEL`, an Actions variable, changes it without a commit. Gemini
+      3.8 Flash is the next step up, at roughly three times the cost.
+      `gemini_embeddings.py` still uses the old SDK. Watch the first runs
+      against the monthly spend cap: thinking tokens are back.
+- [x] 65. **A short script must not ship silently.** Done, with its cause.
+      The hosts now get most of each world story, other outlets' accounts
+      and cited background; a thin segment gets one more call; a revision is
+      judged against the draft it replaces; and a run under 70% of its
+      length on a day with news carries a warning. Whether it lands near
+      1,050 words in production is for the first real runs to show.
 - [ ] 66. **ffmpeg is required, so install it like it is.** On 18 November
       the install step hit its 5-minute limit, `continue-on-error` let the
       job go on, and three runs failed because pydub needs ffprobe to decode

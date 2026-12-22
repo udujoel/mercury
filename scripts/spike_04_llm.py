@@ -422,7 +422,8 @@ async def run_chain(provider, fixture: dict) -> dict:
 
     draft_prompt = DRAFT_PROMPT.format(
         date=spoken_date(datetime.fromisoformat(fixture["date"])),
-        outline=json.dumps(outline), source_data=source_data
+        outline=json.dumps(outline), source_data=source_data,
+        total_words=budget, word_plan="(not modelled in this spike)",
     )
     print("--- PASS 2: draft ---")
     draft_raw = await provider.complete(
@@ -446,7 +447,8 @@ async def run_chain(provider, fixture: dict) -> dict:
 
     revise_prompt = REVISE_PROMPT.format(
         date=spoken_date(datetime.fromisoformat(fixture["date"])),
-        script=json.dumps(draft_json), critique=json.dumps(critique)
+        script=json.dumps(draft_json), critique=json.dumps(critique),
+        total_words=budget,
     )
     print("--- PASS 4: revise ---")
     revised_raw = await provider.complete(

@@ -581,6 +581,9 @@ class FakeLLMProvider:
             kind, body = "outline", _outline_json()
         elif "Write the full script from this outline" in template:
             kind, body = "draft", _draft_json()
+        elif "One segment of this script is too thin" in template:
+            # No longer than what it was given, so the chain keeps the draft.
+            kind, body = "deepen", _draft_json()
         elif "Review this draft script critically" in template:
             kind, body = "critique", _critique_json()
         elif "Apply these fixes to the script" in template:

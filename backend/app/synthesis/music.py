@@ -27,35 +27,40 @@ log = logging.getLogger(__name__)
 # `backend/app/synthesis/music.py` -> repo root -> assets/music
 MUSIC_ROOT = Path(__file__).resolve().parents[3] / "assets" / "music"
 
-# The set used when settings say nothing. Warm and unhurried, which suits a
-# briefing you listen to before you are fully awake.
-DEFAULT_SET = "paper"
+# The set used when settings say nothing. The crisp, news-forward one: Mercury
+# is a news show, and this is the first thing it says about itself. Settings
+# still offers the warmer two.
+DEFAULT_SET = "broadsheet"
 
 # A set named this means silence, and is not a missing set. Someone who
 # wants no music should be able to say so rather than have it read as "use
 # the default".
 NO_MUSIC = "none"
 
-# Music sits under the voice, not beside it. The tracks were generated at
-# their own level and the hosts are loudness-normalised to TARGET_DBFS, so
-# without this the intro arrives noticeably louder than the people.
-MUSIC_GAIN_DB = -8.0
+# How loud a piece plays on its own, in the same average-level terms as the
+# hosts (`stitch.VOICE_DBFS`), so the music sits just under them.
+#
+# A target rather than the flat gain this used to be. The nine tracks were
+# generated at average levels nine decibels apart, so one gain left some sets
+# clearly audible and others 16 dB under the hosts, which is background noise
+# rather than a theme.
+MUSIC_DBFS = -23.0
+MUSIC_PEAK_DBFS = -3.0
 
-# How long the bed keeps playing UNDER the voice, and how far below the
-# music's own level it sits while it does.
-#
-# The roadmap asked for the music to be ducked under the first and last
-# turns rather than hard-cut, and the obvious implementations both move
-# every timing in the manifest: a crossfade shortens the file, and appending
-# a tail lengthens it. `overlay` does neither — it mixes the tail INTO audio
-# that already exists, so the file is exactly as long as it was and ADR-006's
-# rule that offsets are computed in one place survives untouched.
-#
-# 2.5 seconds is about a sentence: long enough to read as the bed receding
-# under the host rather than as a glitch, short enough that it is gone
-# before the first fact.
+# The bed: how far a piece drops when a host starts talking over it, and how
+# long it lingers there. The voice comes in OVER the end of the piece, the way
+# a radio host talks over the tail of a theme.
 DUCK_MS = 2500
-DUCK_GAIN_DB = -10.0
+DUCK_GAIN_DB = -11.0
+
+# The interlude's tail carries under the next voice for this long.
+INTERLUDE_TAIL_MS = 900
+
+# Between two stories inside a segment: the interlude's opening, quieter and
+# faded. Short enough to read as a page turning and not as a chapter ending.
+STING_MS = 1300
+STING_TAIL_MS = 500
+STING_GAIN_DB = -4.0
 
 
 @dataclass(frozen=True)
@@ -72,6 +77,15 @@ class MusicSet:
     intro: AudioSegment | None
     outro: AudioSegment | None
     interlude: AudioSegment | None
+
+    @property
+    def sting(self) -> AudioSegment | None:
+        """The short piece between two stories, cut from the interlude so a
+        set needs no fourth recording."""
+        if self.interlude is None:
+            return None
+        cut = self.interlude[:STING_MS].apply_gain(STING_GAIN_DB)
+        return cut.fade_out(min(len(cut), STING_MS // 2))
 
     @property
     def is_silent(self) -> bool:
@@ -163,4 +177,12 @@ def _load(path: Path) -> AudioSegment | None:
         # failing the run over it is not.
         log.error("could not decode music at %s; skipping it", path, exc_info=True)
         return None
-    return clip.apply_gain(MUSIC_GAIN_DB)
+    return _at_level(clip)
+
+
+def _at_level(clip: AudioSegment) -> AudioSegment:
+    """Brought to `MUSIC_DBFS`, or as near as its peaks allow."""
+    if clip.dBFS == float("-inf"):
+        return clip
+    gain = min(MUSIC_DBFS - clip.dBFS, MUSIC_PEAK_DBFS - clip.max_dBFS)
+    return clip.apply_gain(gain)
