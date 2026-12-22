@@ -56,6 +56,8 @@ struct NewsletterSection: View {
 }
 
 private struct SenderRow: View {
+    @Environment(\.dayTheme) private var theme
+
     let sender: NewsletterDesk.Sender
     let onOpen: (String) -> Void
 
@@ -89,7 +91,7 @@ private struct SenderRow: View {
                     // this is what you actually heard.
                     Text("In the briefing")
                         .font(MercuryType.figureCaption)
-                        .foregroundStyle(MercuryColor.accent.color)
+                        .foregroundStyle(theme.accent.color)
                 }
             }
 

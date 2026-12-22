@@ -17,6 +17,8 @@ import SwiftUI
 /// generated before bullets existed, and for a story whose enrichment failed
 /// there is neither, which is a headline and its sources and that is honest.
 struct StoryDetailView: View {
+    @Environment(\.dayTheme) private var theme
+
     let story: DigestStory
     /// Nil when the hosts did not discuss this story, which is most of the
     /// desk on a busy morning. The button is absent rather than disabled —
@@ -36,9 +38,15 @@ struct StoryDetailView: View {
     }
 
     var body: some View {
+        // For the height of the bar, which the picture runs up behind.
+        GeometryReader { proxy in page(topInset: proxy.safeAreaInsets.top) }
+            .background(MercuryColor.surface.color.ignoresSafeArea())
+    }
+
+    private func page(topInset: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                hero
+                hero(topInset: topInset)
 
                 VStack(alignment: .leading, spacing: MercurySpace.comfortable) {
                     eyebrow
@@ -57,7 +65,6 @@ struct StoryDetailView: View {
                 .padding(.bottom, MercurySpace.section)
             }
         }
-        .background(MercuryColor.surface.color.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .hardTopScrollEdge()
         .sheet(item: $openURL) { url in
@@ -84,7 +91,7 @@ struct StoryDetailView: View {
     /// the sunrise and the page shows a tinted strip, opening the story looks
     /// like something failed to load. Shorter than a photograph, because a
     /// mark is not something to look at for long.
-    private var hero: some View {
+    private func hero(topInset: CGFloat) -> some View {
         // `Color.clear` decides the size and the artwork is an OVERLAY, so
         // the picture can never widen the page. A fill-mode image overflows
         // the size it is offered by design, and as a direct child it widened
@@ -93,8 +100,13 @@ struct StoryDetailView: View {
         Color.clear
             .frame(maxWidth: .infinity)
             .frame(height: story.imageURL == nil ? 140 : 280)
-            .overlay { StoryImage(url: story.imageURL, isVivid: true) }
-            .clipped()
+            .overlay {
+                StoryImage(url: story.imageURL, isVivid: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.top, -topInset)
+            }
+            // Cut at the foot and the sides, not at the top.
+            .mask { Rectangle().padding(.top, -topInset) }
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(MercuryColor.hairline.color)
@@ -123,7 +135,7 @@ struct StoryDetailView: View {
             .font(MercuryType.eyebrow)
             .textCase(.uppercase)
             .tracking(0.6)
-            .foregroundStyle(MercuryColor.accent.color)
+            .foregroundStyle(theme.accent.color)
             .accessibilityElement(children: .combine)
         }
     }
@@ -162,10 +174,11 @@ struct StoryDetailView: View {
                 Text("Hear the hosts on this")
                     .font(MercuryType.chapterTab)
             }
-            .foregroundStyle(MercuryColor.inkOnAccent.color)
-            .padding(.horizontal, MercurySpace.comfortable)
+            .foregroundStyle(theme.ink.color)
+            .padding(.horizontal, MercurySpace.gutter)
+            .padding(.vertical, MercurySpace.base)
             .frame(minHeight: 44)
-            .background(Capsule().fill(MercuryColor.accent.color))
+            .background(Capsule().fill(theme.ground.color))
             .contentShape(Capsule())
         }
         .buttonStyle(.mercuryPress)
@@ -188,7 +201,7 @@ struct StoryDetailView: View {
                         // strips any marker the model added, so this is the
                         // only place a bullet exists.
                         Circle()
-                            .fill(MercuryColor.accent.color)
+                            .fill(theme.accent.color)
                             .frame(width: 6, height: 6)
                             // Sits on the first line's x-height rather than
                             // its baseline, where a bare dot reads as a full
@@ -235,7 +248,7 @@ struct StoryDetailView: View {
         // drew at a shape's 10pt ideal — a tick, not a rule.
         .overlay(alignment: .leading) {
             Rectangle()
-                .fill(MercuryColor.accent.color)
+                .fill(theme.accent.color)
                 .frame(width: 3)
                 .accessibilityHidden(true)
         }

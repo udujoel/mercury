@@ -11,7 +11,7 @@ import SwiftUI
 struct Sunrise: View {
     @Environment(\.mercuryMotion) private var motion
 
-    enum Phase { case resting, playing, waiting }
+    enum Phase { case resting, playing, waiting, low }
 
     let theme: DayTheme
     let phase: Phase
@@ -24,7 +24,7 @@ struct Sunrise: View {
 
     @State private var hasRisen = false
 
-    private var isAlive: Bool { phase != .resting && motion.allowsAmbientMotion }
+    private var isAlive: Bool { (phase == .playing || phase == .waiting) && motion.allowsAmbientMotion }
 
     /// How far the sun's centre sits above the horizon.
     private var height: CGFloat {
@@ -32,7 +32,7 @@ struct Sunrise: View {
         switch phase {
         case .resting: return 0
         case .playing: return diameter * 0.3
-        case .waiting: return -diameter * 0.16
+        case .waiting, .low: return -diameter * 0.16
         }
     }
 
@@ -42,7 +42,7 @@ struct Sunrise: View {
             let voice = phase == .playing && isAlive ? level() : 0
             let bob = phase == .waiting && isAlive ? sin(time * 2.4) * 7 : 0
             ZStack {
-                SunRays(count: 22, spin: isAlive ? time * 0.1 : 0, reach: voice)
+                SunRays(count: 22, spin: motion.allowsAmbientMotion ? time * 0.1 : 0, reach: voice)
                     .foregroundStyle(theme.sun.color)
                     .frame(width: diameter * 1.55, height: diameter * 1.55)
                 Circle()
@@ -60,7 +60,9 @@ struct Sunrise: View {
         .animation(motion.resolve(MercuryMotion.rise), value: hasRisen)
         .frame(maxWidth: .infinity)
         .frame(height: diameter * 1.12, alignment: .bottom)
-        .clipped()
+        // Cut at the horizon and nowhere else: the spring that lifts the sun
+        // overshoots, and a frame-sized clip sliced its top rays flat.
+        .mask { Rectangle().padding([.top, .horizontal], -40) }
         .onAppear { hasRisen = true }
         .accessibilityHidden(true)
     }
@@ -93,7 +95,8 @@ private struct SunRays: View {
             let outer = half * (0.88 + 0.08 * reach)
             var path = Path()
             for index in 0..<count {
-                let angle = spin + Double(index) / Double(count) * 2 * .pi
+                // Half a step round, so at rest no ray lies along the horizon.
+                let angle = spin + (Double(index) + 0.5) / Double(count) * 2 * .pi
                 let direction = CGPoint(x: cos(angle), y: sin(angle))
                 path.move(to: CGPoint(x: half + direction.x * inner,
                                       y: half + direction.y * inner))
@@ -153,7 +156,7 @@ struct HostsStage: View {
                 VoiceBars(level: swell, isQuiet: !isAlive)
                     .foregroundStyle(index == 0 ? theme.glyph.color : theme.ground.color)
                     .frame(width: size * 0.3, height: size * 0.42)
-                    .opacity(isSpeaking ? 1 : 0)
+                    .opacity(isSpeaking && isPlaying ? 1 : 0)
             }
             .frame(width: size, height: size)
             // Squash and stretch, from the edge they stand on.
@@ -195,7 +198,7 @@ struct Confetti: View {
     /// Counts up. Each change is one burst.
     let trigger: Int
 
-    private static let count = 18
+    nonisolated private static let count = 18
 
     var body: some View {
         if motion.allowsAmbientMotion {
@@ -207,24 +210,27 @@ struct Confetti: View {
                 } keyframes: { _ in
                     // The player is still sliding away when this is triggered.
                     LinearKeyframe(0, duration: 0.45)
-                    CubicKeyframe(1, duration: 1.1)
-                    LinearKeyframe(0, duration: 0.01)
+                    // Not a cubic: that takes its end speed from the keyframe
+                    // after it, and the drop to zero threw the dots off screen.
+                    LinearKeyframe(1, duration: 1.1, timingCurve: .easeOut)
+                    MoveKeyframe(0)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
     }
 
-    private func dot(_ index: Int, progress: Double) -> some View {
+    nonisolated private func dot(_ index: Int, progress: Double) -> some View {
         // Fanned over the upper half, since the sun sits on a horizon.
         let angle = Double.pi * (1 + (Double(index) + 0.5) / Double(Self.count))
-        let distance = progress * (index.isMultiple(of: 2) ? 190 : 140)
+        // From the sun's edge, or the yellow ones are lost against it.
+        let distance = 74 + progress * (index.isMultiple(of: 2) ? 150 : 100)
         return Circle()
             .fill(index.isMultiple(of: 3) ? theme.ink.color : theme.sun.color)
             .frame(width: index.isMultiple(of: 2) ? 12 : 8)
             .offset(x: cos(angle) * distance,
                     y: sin(angle) * distance + progress * progress * 60)
-            .opacity(progress == 0 ? 0 : 1 - progress)
+            .opacity(progress == 0 ? 0 : 1 - progress * progress * progress)
     }
 }
 

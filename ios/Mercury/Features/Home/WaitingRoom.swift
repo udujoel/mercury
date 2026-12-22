@@ -105,27 +105,49 @@ final class WaitingRoomPlayer {
 
 /// The card itself: what is happening, and a way to try again.
 struct WaitingRoomCard: View {
-    @Environment(\.dayTheme) private var theme
-
     let onRetry: () -> Void
 
     @State private var player = WaitingRoomPlayer()
 
     var body: some View {
+        LowSunCard(
+            title: "Your briefing isn't ready",
+            message: "It's put together early each morning. If you're up before "
+                + "it, or last night's run didn't finish, this is what you "
+                + "get — and there should be one waiting for you shortly.",
+            phase: .waiting,
+            onRetry: onRetry)
+        .onAppear { player.start() }
+        .onDisappear { player.stop() }
+    }
+}
+
+/// Nothing to play: the sun still down, why, and a way to try again.
+///
+/// Both ways of having nothing share it. It bobs when a briefing is on its
+/// way and lies still when fetching one failed.
+struct LowSunCard: View {
+    @Environment(\.dayTheme) private var theme
+
+    let title: String
+    let message: String?
+    let phase: Sunrise.Phase
+    let onRetry: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: MercurySpace.base) {
-            Text("Your briefing isn't ready")
+            Text(title)
                 .font(MercuryType.greeting)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("It's put together early each morning. If you're up before "
-                 + "it, or last night's run didn't finish, this is what you "
-                 + "get — and there should be one waiting for you shortly.")
-                .font(MercuryType.cardBody)
-                .fixedSize(horizontal: false, vertical: true)
+            if let message {
+                Text(message)
+                    .font(MercuryType.cardBody)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-            // Still down, and bobbing.
             VStack(spacing: 0) {
-                Sunrise(theme: theme, phase: .waiting)
+                Sunrise(theme: theme, phase: phase)
                 Capsule().frame(height: ChapterProgress.height)
             }
 
@@ -138,14 +160,13 @@ struct WaitingRoomCard: View {
                     .background(theme.ink.color, in: Capsule())
             }
             .buttonStyle(.mercuryPress)
+            .accessibilityHint("Fetches today's briefing again")
             .padding(.top, MercurySpace.snug)
         }
         .foregroundStyle(theme.ink.color)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(MercurySpace.generous)
         .dayCard(theme)
-        .onAppear { player.start() }
-        .onDisappear { player.stop() }
         .accessibilityElement(children: .contain)
     }
 }

@@ -411,7 +411,7 @@ struct MercuryMark: View {
             // Resolved here rather than left to the token's dynamic colour,
             // so the drawing follows the appearance it is redrawn for.
             let isDark = colorScheme == .dark
-            let tint = MercuryColor.accent.resolved(dark: isDark)
+            let tint = theme.accent.resolved(dark: isDark)
             let ground = tint.composited(
                 opacity: 0.14, over: MercuryColor.surfaceRaised.resolved(dark: isDark))
             context.fill(Path(CGRect(origin: .zero, size: size)),

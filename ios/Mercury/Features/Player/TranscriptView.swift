@@ -23,6 +23,7 @@ import SwiftUI
 /// carries — which is why it ships first.
 struct TranscriptView: View {
     @Environment(\.mercuryMotion) private var motion
+    @Environment(\.dayTheme) private var theme
 
     let turns: [Turn]
     let activeTurn: Turn?
@@ -103,11 +104,12 @@ struct TranscriptView: View {
 
         VStack(alignment: .leading, spacing: MercurySpace.tight) {
             if TranscriptScript.showsSpeaker(at: index, in: turns) {
-                Text(TranscriptScript.speakerLabel(turn.speaker))
-                    .font(MercuryType.eyebrow)
-                    .textCase(.uppercase)
-                    .tracking(0.6)
-                    .foregroundStyle(speakerColor(turn.speaker).color)
+                HStack(spacing: MercurySpace.snug) {
+                    portrait(turn)
+                    Text(TranscriptScript.speakerLabel(turn.speaker))
+                        .font(MercuryType.chapterTab)
+                        .foregroundStyle(MercuryColor.ink.color)
+                }
                     .accessibilityLabel(TranscriptScript.speakerLabel(turn.speaker))
             }
 
@@ -172,15 +174,18 @@ struct TranscriptView: View {
         }
     }
 
-    /// The two hosts, told apart.
+    /// The host from the stage above, at the size of a name.
     ///
-    /// The day's accent marks the second speaker, which is the only place in
-    /// the transcript colour appears and the only thing in it colour could
-    /// honestly mean. Deliberately keyed off the first speaker seen rather
-    /// than a hardcoded "A"/"B": the backend names hosts in the script and
-    /// those names are not a fixed pair.
-    private func speakerColor(_ speaker: String) -> AdaptiveColor {
-        speaker == turns.first?.speaker ? MercuryColor.ink : MercuryColor.accent
+    /// The names used to be told apart by colour alone, and in colours that
+    /// were not the hosts' own.
+    private func portrait(_ turn: Turn) -> some View {
+        Circle()
+            .fill(TranscriptScript.hostIndex(of: turn, in: turns) == 0
+                  ? theme.sun.color : theme.ink.color)
+            .padding(4)
+            .background(theme.ground.color, in: Circle())
+            .frame(width: 20, height: 20)
+            .accessibilityHidden(true)
     }
 }
 

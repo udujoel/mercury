@@ -42,10 +42,10 @@ struct PlayerView: View {
             }
         }
         .background(theme.ground.color.ignoresSafeArea())
-        // The bar is part of the stage, and its text has to follow the
-        // stage's colour rather than the phone's appearance.
-        .toolbarBackground(theme.ground.color, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        // The stage runs up behind the bar, so the bar has no colour of its
+        // own: with one, it changed a frame before the card grew. Its text
+        // follows the stage rather than the phone's appearance.
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(theme.chrome, for: .navigationBar)
         // Only while it plays: a chapter that changes because you chose it is
         // answered by the sound.
@@ -82,7 +82,8 @@ struct PlayerView: View {
 
     /// Smaller where the words need the room.
     private func stageHeight(in height: CGFloat) -> CGFloat {
-        typeSize.isAccessibilitySize ? 84 : min(max(height * 0.24, 96), 200)
+        if typeSize.isAccessibilitySize { return height < 640 ? 0 : 84 }
+        return min(max(height * 0.24, 96), 200)
     }
 
     private var sheet: some View {
@@ -125,6 +126,7 @@ struct PlayerView: View {
                 }
             )
             .frame(maxHeight: .infinity)
+            .clipped()
             // The script fades out at both ends. It used to be cut through
             // the middle of a line, directly against what is below it.
             .mask {
@@ -136,6 +138,7 @@ struct PlayerView: View {
                         .frame(height: MercurySpace.major)
                 }
             }
+            .padding(.top, MercurySpace.base)
 
             VStack(spacing: MercurySpace.snug) {
                 ScrubBar(

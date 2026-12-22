@@ -17,12 +17,17 @@ struct DayTheme: Equatable {
     let sun: RGB
     /// Glyphs on `sun`.
     let glyph: RGB
+    /// The same hue where it has to be small text or a small mark on paper.
+    let accent: AdaptiveColor
 
-    private init(ground: String, ink: String, sun: String) {
+    static func == (lhs: DayTheme, rhs: DayTheme) -> Bool { lhs.ground == rhs.ground }
+
+    private init(_ weekday: Int, ground: String, ink: String, sun: String) {
         self.ground = RGB(hex: ground)
         self.ink = RGB(hex: ink)
         self.sun = RGB(hex: sun)
         self.glyph = Self.night
+        self.accent = DawnPalette.accent(weekday: weekday)
     }
 
     private static let night = RGB(hex: "191A1F")
@@ -32,13 +37,13 @@ struct DayTheme: Equatable {
 
     /// 1 = Sunday, as in `Calendar.Component.weekday`.
     private static let week: [DayTheme] = [
-        DayTheme(ground: "FFB300", ink: "191A1F", sun: "FFF4D6"),
-        DayTheme(ground: "2F5BFF", ink: "FFFFFF", sun: "FFCB3D"),
-        DayTheme(ground: "6246F5", ink: "FFFFFF", sun: "FFCB3D"),
-        DayTheme(ground: "9A33E6", ink: "FFFFFF", sun: "FFCB3D"),
-        DayTheme(ground: "D41C8C", ink: "FFFFFF", sun: "FFCB3D"),
-        DayTheme(ground: "FF6370", ink: "191A1F", sun: "FFF4D6"),
-        DayTheme(ground: "FF7A1A", ink: "191A1F", sun: "FFF4D6"),
+        DayTheme(1, ground: "FFB300", ink: "191A1F", sun: "FFF4D6"),
+        DayTheme(2, ground: "2F5BFF", ink: "FFFFFF", sun: "FFCB3D"),
+        DayTheme(3, ground: "6246F5", ink: "FFFFFF", sun: "FFCB3D"),
+        DayTheme(4, ground: "9A33E6", ink: "FFFFFF", sun: "FFCB3D"),
+        DayTheme(5, ground: "D41C8C", ink: "FFFFFF", sun: "FFCB3D"),
+        DayTheme(6, ground: "FF6370", ink: "191A1F", sun: "FFF4D6"),
+        DayTheme(7, ground: "FF7A1A", ink: "191A1F", sun: "FFF4D6"),
     ]
 
     static func theme(weekday: Int) -> DayTheme {

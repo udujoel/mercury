@@ -174,6 +174,8 @@ struct DataPromiseView: View {
 /// The one button style onboarding uses, so four screens cannot drift into
 /// four slightly different buttons.
 struct OnboardingButtonLabel: View {
+    @Environment(\.dayTheme) private var theme
+
     let title: String
 
     init(_ title: String) { self.title = title }
@@ -181,10 +183,10 @@ struct OnboardingButtonLabel: View {
     var body: some View {
         Text(title)
             .font(MercuryType.rowTitle)
-            .foregroundStyle(MercuryColor.inkOnAccent.color)
+            .foregroundStyle(theme.ink.color)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
-            .background(MercuryColor.accent.color, in: Capsule())
+            .background(theme.ground.color, in: Capsule())
     }
 }
 

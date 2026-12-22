@@ -9,8 +9,7 @@ import SwiftUI
 /// chapter.
 ///
 /// Loading and failing are shown here as well, by the control that fetches,
-/// rather than somewhere else on the page. A failure is on plain paper: the
-/// sun promises something to listen to.
+/// rather than somewhere else on the page.
 struct TodaysBriefingCard: View {
     @Environment(\.dayTheme) private var theme
     @Environment(\.mercuryMotion) private var motion
@@ -46,9 +45,9 @@ struct TodaysBriefingCard: View {
     var body: some View {
         Group {
             if case .failed(let message) = state {
-                failure(HomeErrorPresentation.present(message))
-                    .padding(MercurySpace.gutter)
-                    .mercuryCard(.raised)
+                let error = HomeErrorPresentation.present(message)
+                LowSunCard(title: error.headline, message: error.detail,
+                           phase: .low, onRetry: onRetry)
             } else {
                 action
             }
@@ -81,30 +80,34 @@ struct TodaysBriefingCard: View {
         .buttonStyle(.mercuryPress)
         .animation(motion.resolve(MercuryMotion.reposition), value: theme)
         .disabled(isLoading)
-        .accessibilityLabel(isPlaying ? "\(title), playing" : "Play \(title.lowercased())")
+        .accessibilityLabel(isPlaying ? "\(title), playing" : "Play \(title.hasPrefix("Today") ? title.lowercased() : title)")
         .accessibilityValue(isLoading ? subtitle
                             : [subtitle, notice].compactMap { $0 }.joined(separator: ". "))
     }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: MercurySpace.tight) {
-            if isFresh {
-                Text("New")
-                    .font(MercuryType.chapterTab)
-                    .foregroundStyle(theme.glyph.color)
-                    .padding(.horizontal, MercurySpace.base)
-                    .padding(.vertical, MercurySpace.tight)
-                    .background(theme.sun.color, in: Capsule())
-                    .padding(.bottom, MercurySpace.tight)
-            }
-            Text(title)
+            let heading = BriefingDigest.heading(for: title)
+            Text(heading)
                 .font(MercuryType.greeting)
                 .multilineTextAlignment(.leading)
+                // One word shrinks rather than breaks in the middle.
+                .lineLimit(heading.contains(" ") ? 3 : 1)
+                .minimumScaleFactor(0.5)
             HStack(spacing: MercurySpace.snug) {
                 // The bobbing sun says this, except to someone who has asked
                 // for nothing to bob.
                 if isLoading, motion.reduceMotion {
                     ProgressView().tint(theme.ink.color)
+                }
+                if isFresh, !isLoading, !isFinished {
+                    Text("New")
+                        .font(MercuryType.chapterTab)
+                        .foregroundStyle(theme.glyph.color)
+                        .padding(.horizontal, MercurySpace.snug + 2)
+                        .padding(.vertical, MercurySpace.hair)
+                        .background(theme.sun.color, in: Capsule())
+                        .fixedSize()
                 }
                 Text(subtitle)
                     .font(MercuryType.chapterTab)
@@ -151,39 +154,6 @@ struct TodaysBriefingCard: View {
         if isLoading { return nil }
         if isPlaying { return "pause.fill" }
         return isFinished ? "arrow.counterclockwise" : "play.fill"
-    }
-
-    // MARK: - Failure
-
-    private func failure(_ presentation: HomeErrorPresentation) -> some View {
-        VStack(alignment: .leading, spacing: MercurySpace.base) {
-            Text(presentation.headline)
-                .font(MercuryType.cardBody)
-                .foregroundStyle(MercuryColor.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if let detail = presentation.detail {
-                Text(detail)
-                    .font(MercuryType.caption)
-                    .foregroundStyle(MercuryColor.inkFaint.color)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Button(action: onRetry) {
-                Text("Try again")
-                    .font(MercuryType.chapterTab)
-                    .foregroundStyle(MercuryColor.accent.color)
-                    .frame(minHeight: 44)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Try again")
-            .accessibilityHint("Fetches today's briefing again")
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
     }
 }
 

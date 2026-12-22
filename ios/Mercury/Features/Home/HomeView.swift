@@ -795,6 +795,7 @@ struct BriefingRows: View {
 
 struct BriefingRowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dayTheme) private var theme
 
     let row: BriefingDigest.Row
     let onTap: () -> Void
@@ -842,8 +843,10 @@ struct BriefingRowView: View {
     private var label: some View {
         HStack(spacing: MercurySpace.base) {
             Image(systemName: Self.symbol(for: row.id))
+                .symbolVariant(.fill)
                 .font(MercuryType.cardBody)
-                .foregroundStyle(MercuryColor.inkMuted.color)
+                .foregroundStyle(row.isInBriefing ? theme.accent.color
+                                                  : MercuryColor.inkMuted.color)
                 .frame(minWidth: 24)
                 .accessibilityHidden(true)
             labelText

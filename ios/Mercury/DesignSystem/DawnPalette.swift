@@ -59,18 +59,19 @@ enum DawnPalette {
         let hue: Double
     }
 
-    /// Cold Monday through warm Sunday. Only hue is stored: saturation and
+    /// Cold Monday through warm Sunday. The hues of `DayTheme`'s grounds, so
+    /// small coloured text belongs to the card above it. Only hue is stored: saturation and
     /// brightness are solved per appearance from the luminance targets above,
     /// because the value that keeps a colour legible differs between paper and
     /// night and cannot be one number.
     static let anchors: [Anchor] = [
-        Anchor(weekday: 1, name: "Sunday",    hue: 0.1045),
-        Anchor(weekday: 2, name: "Monday",    hue: 0.6232),
-        Anchor(weekday: 3, name: "Tuesday",   hue: 0.6545),
-        Anchor(weekday: 4, name: "Wednesday", hue: 0.7407),
-        Anchor(weekday: 5, name: "Thursday",  hue: 0.8824),
-        Anchor(weekday: 6, name: "Friday",    hue: 0.9848),
-        Anchor(weekday: 7, name: "Saturday",  hue: 0.0657),
+        Anchor(weekday: 1, name: "Sunday",    hue: 0.1170),
+        Anchor(weekday: 2, name: "Monday",    hue: 0.6314),
+        Anchor(weekday: 3, name: "Tuesday",   hue: 0.6933),
+        Anchor(weekday: 4, name: "Wednesday", hue: 0.7626),
+        Anchor(weekday: 5, name: "Thursday",  hue: 0.8986),
+        Anchor(weekday: 6, name: "Friday",    hue: 0.9861),
+        Anchor(weekday: 7, name: "Saturday",  hue: 0.0699),
     ]
 
     static func anchor(weekday: Int) -> Anchor {

@@ -2217,8 +2217,11 @@ Two things from drawing the preview that the code does not show:
   does. Yellow, coral and orange turned to mud. They are the same in both
   appearances now, and that is safe because they are never a whole page.
 - `installTap` ignores the buffer size it is asked for and delivers about ten
-  buffers a second. Driving a shape straight from it stutters, so the meter
-  eases between readings by elapsed time.
+  buffers a second (measured on the simulator). Driving a shape straight from
+  it stutters, so the meter eases between readings by elapsed time.
+- A cubic keyframe takes its end speed from the keyframe after it. The burst at
+  the end of a briefing followed one with an instant drop to zero, and the
+  dots left the screen in a tenth of a second.
 
 ## Standing facts worth not rediscovering
 

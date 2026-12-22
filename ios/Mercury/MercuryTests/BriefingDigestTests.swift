@@ -556,4 +556,9 @@ final class MercuryMarkTests: XCTestCase {
         XCTAssertEqual(MercuryMark.sunRadius(in: CGSize(width: 80, height: 80)),
                        80 * MercuryArtwork.sunRadius, accuracy: 0.001)
     }
+
+    func testTheCardsHeadingDropsTheNounForAnotherDay() {
+        XCTAssertEqual(BriefingDigest.heading(for: "Today's briefing"), "Today's briefing")
+        XCTAssertEqual(BriefingDigest.heading(for: "Wednesday's briefing"), "Wednesday")
+    }
 }

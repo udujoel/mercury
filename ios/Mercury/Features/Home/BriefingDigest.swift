@@ -232,6 +232,15 @@ enum BriefingDigest {
         return "\(generatedAt.formatted(.dateTime.weekday(.wide)))'s briefing"
     }
 
+    /// The card's own heading: "Today's briefing", or just "Wednesday". At
+    /// that size "Wednesday's briefing" is two lines, and the card is plainly
+    /// a briefing.
+    static func heading(for title: String) -> String {
+        let suffix = "'s briefing"
+        guard !title.hasPrefix("Today"), title.hasSuffix(suffix) else { return title }
+        return String(title.dropLast(suffix.count))
+    }
+
     /// Fixed locale and calendar: this formats a machine identifier, and a
     /// user on a non-Gregorian calendar would otherwise produce a string the
     /// backend never wrote.

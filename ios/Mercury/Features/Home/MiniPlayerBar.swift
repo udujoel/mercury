@@ -53,14 +53,19 @@ struct MiniPlayerBar: View {
                 Text(title)
                     .font(MercuryType.rowTitle)
                     .foregroundStyle(.primary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                    .lineLimit(1)
+                    // Shrinks before it breaks: "Weather" was "Weat / her".
+                    .minimumScaleFactor(0.5)
 
                 Spacer(minLength: MercurySpace.snug)
 
-                Text(PlayerTransport.timecode(ms: playback.positionMs))
-                    .font(MercuryType.timecode)
-                    .foregroundStyle(.secondary)
+                // The ring says it too, and at these sizes the title needs
+                // the width.
+                if !typeSize.isAccessibilitySize {
+                    Text(PlayerTransport.timecode(ms: playback.positionMs))
+                        .font(MercuryType.timecode)
+                        .foregroundStyle(.secondary)
+                }
             }
             // Tighter on the side the disc is on, so it sits in the capsule's
             // round end with the same margin all the way round.
