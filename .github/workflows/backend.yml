@@ -77,7 +77,7 @@ jobs:
       # Five minutes for what normally takes about 30 seconds, as in
       # briefing.yml. Here a timeout SHOULD fail the job: without ffmpeg
       # the music tests cannot run, for the reason above.
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: ../scripts/install-ffmpeg.sh
         timeout-minutes: 5
       - run: pip install -r requirements.txt
       - run: ruff check .

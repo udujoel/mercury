@@ -2309,6 +2309,11 @@ The second live sample's script, replayed with the four stories it was given,
 now marks all four; the run itself marked three. The newsletter merge has not
 met real mail yet: there is no judge key outside production.
 
+CI failed twice the same day before a test started: the ffmpeg install hung on
+its mirror for the full five minutes, and the next run took 36 seconds. The
+briefing uses the same step and carries on without music when it fails, so
+both workflows now give up on a stalled download after 75 seconds and retry.
+
 ## Standing facts worth not rediscovering
 
 - **The Actions logs are public.** Nothing about a specific email, person or
