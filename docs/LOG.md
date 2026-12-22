@@ -2105,6 +2105,56 @@ minutes with a `Test` step of 7 minutes 38 seconds, which left the
 is now 15 and the job's 22, still seven minutes apart. A run bills about
 80 minutes rather than 20-30, so the 1,500 left for CI buys about 18.
 
+## 2026-12-22 - three weeks of briefings that were green and wrong
+
+A review of the 49 successful runs from 21 November to 21 December, read
+from their logs. Every one was green. Two things had broken.
+
+**The briefing halved on 2 December, and no commit did it.** `main` hadn't
+changed since 22 November.
+
+| | 21 Nov - 1 Dec | 2 Dec - 21 Dec |
+|---|---|---|
+| Runs | 21 | 28 |
+| Median audio | 462 s | 204 s |
+| Longest and shortest | 575 s, 391 s | 308 s, 157 s |
+| Revision rejected as invalid | 6 | 28 |
+| Median thinking tokens a run | about 28,000 | 0 |
+
+Thinking tokens are the total minus prompt and candidates in the
+`gemini usage` line. Going from tens of thousands to exactly zero between
+two runs is a different model, not a bad day. Several write-ups, and an
+issue quoting Google's deprecations page, say `gemini-2.5-flash` has been
+answered by Gemini 3.5 Flash-Lite since 1 December. Google's thinking page
+lists that model's default as minimal, which fits. The copies of Google's
+pages we could read were from October or earlier and said 2.5 had no
+shutdown date, so the reroute is well supported here, not confirmed.
+
+The lesson is the one about names: a model name is a request, not a fact.
+Nothing recorded which model answered, so nothing could notice.
+
+Nothing noticed the length either. The word-budget check runs on the
+revision only, so a short revision was discarded in favour of a short draft,
+28 times, with a warning that reads like the safety net working.
+
+**The morning trigger stopped after 9 December.** The Worker's 03:40
+dispatch simply isn't in the run list after that. GitHub's own `10:12` entry
+was running so late that it landed overnight on the 10th to the 14th, which
+the undeployed Worker (task 39) would count as that morning's briefing, so the
+gap only showed from the 15th. The first dispatches were on 12-13 September,
+and 90 days from there is 11-12 December, which points at an expired token.
+The watchdog went red and stayed red. Seen from the run list alone,
+`briefing.yml` was green throughout.
+
+**The threshold probe has its answer (task 42).** 473 of 980 pairs judged the
+same event, rising towards the line: 127 of the misses at 0.76, 99 at 0.77,
+3 at 0.70. The verifier undid 246 merges over the same runs. So 0.78 is
+wrong in both directions, and no single number fixes that.
+
+**ElevenLabs does come back.** It worked from 8 to 14 December when the
+monthly quota reset, then ran out. "401 on every run" (task 56) is true for
+about three weeks in four.
+
 ## Standing facts worth not rediscovering
 
 - **The Worker has no CI deploy.** Merging is not shipping. A route on `main`
