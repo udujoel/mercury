@@ -39,7 +39,15 @@ struct StoryDetailView: View {
 
     var body: some View {
         // For the height of the bar, which the picture runs up behind.
-        GeometryReader { proxy in page(topInset: proxy.safeAreaInsets.top) }
+        // Before iOS 26 the back button is bare text, unreadable on some
+        // photographs, so there the picture starts below it.
+        GeometryReader { proxy in
+            if #available(iOS 26.0, *) {
+                page(topInset: proxy.safeAreaInsets.top)
+            } else {
+                page(topInset: 0)
+            }
+        }
             .background(MercuryColor.surface.color.ignoresSafeArea())
     }
 

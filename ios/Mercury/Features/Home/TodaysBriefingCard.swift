@@ -48,7 +48,8 @@ struct TodaysBriefingCard: View {
             if case .failed(let message) = state {
                 let error = HomeErrorPresentation.present(message)
                 LowSunCard(title: error.headline, message: error.detail,
-                           phase: .low, onRetry: onRetry)
+                           phase: .low, titleFont: MercuryType.headline,
+                           messageLimit: 3, onRetry: onRetry)
             } else {
                 action
             }

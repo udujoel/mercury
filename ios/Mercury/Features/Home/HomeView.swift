@@ -352,7 +352,8 @@ struct HomeView: View {
                 settings: settingsButton
             ))
             .navigationDestination(isPresented: $showSettings) {
-                SettingsView()
+                // Its switches keep their own colour; see `BarTint`.
+                SettingsView().tint(nil as Color?)
             }
             .navigationDestination(isPresented: $showArchive) {
                 ArchiveView(
@@ -428,13 +429,15 @@ struct HomeView: View {
             .onChange(of: appState.playback.hasFinished) { _, finished in
                 if finished {
                     showPlayer = false
-                    finishes += 1
+                    // Not from another day's card, if one is being browsed.
+                    if appState.isPlaybackCurrent { finishes += 1 }
                 }
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: appState.playback.isPlaying)
             .sensoryFeedback(.success, trigger: finishes)
         }
         .environment(\.dayTheme, theme)
+        .modifier(BarTint())
     }
 
     /// Set like the player's own title, so the two bars match.
@@ -690,6 +693,7 @@ struct SectionLabel: View {
 /// The briefing's parts as tiles you flick through. Tap one to hear it.
 struct ChapterTiles: View {
     @Environment(\.dayTheme) private var theme
+    @Environment(\.isEnabled) private var isEnabled
 
     let rows: [BriefingDigest.Row]
     let onSelect: (BriefingDigest.Row) -> Void
@@ -710,6 +714,8 @@ struct ChapterTiles: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, MercurySpace.tight)
         }
+        // While a briefing loads. The press style does not dim by itself.
+        .opacity(isEnabled ? 1 : 0.4)
         .contentMargins(.horizontal, MercurySpace.gutter, for: .scrollContent)
         .scrollClipDisabled()
         // Out to the screen's edges, so a cut-off tile says there are more.
@@ -740,6 +746,24 @@ struct ChapterTiles: View {
         .frame(width: 148, alignment: .leading)
         .frame(maxHeight: .infinity, alignment: .top)
         .mercuryCard(row.isInBriefing ? .raised : .flat)
+    }
+}
+
+// MARK: - The back button
+
+/// Ink for the back button before iOS 26, which draws its own on glass.
+///
+/// It was the system's blue, and the player's bar is now the day's colour:
+/// blue on Monday's blue. The ink is adaptive and resolves against the bar's
+/// colour scheme, which the player sets from the day, so it is dark on a
+/// bright stage and white on a deep one.
+private struct BarTint: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            content.tint(MercuryColor.ink.color)
+        }
     }
 }
 

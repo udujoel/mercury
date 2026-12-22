@@ -138,7 +138,9 @@ struct CalendarStripView: View {
                 // number was wider than it and every date read "…".
                 .lineLimit(1)
                 .minimumScaleFactor(0.4)
-                .frame(width: 42, height: 42)
+                // Up to 42pt. Seven of those do not fit a 320pt screen.
+                .frame(maxWidth: 42, maxHeight: 42)
+                .aspectRatio(1, contentMode: .fit)
                 .background {
                     if selected {
                         Circle().fill(theme.ground.color)

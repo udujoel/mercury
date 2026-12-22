@@ -44,6 +44,16 @@ enum BriefingID {
         day(of: lhs) == day(of: rhs)
     }
 
+    /// Midnight GMT on this id's day, for asking which weekday it is. Nil when
+    /// the id does not start with a date.
+    static func date(of briefingID: String) -> Date? {
+        let parts = day(of: briefingID).split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+
     /// `yyyy-MM-dd`, the same ten characters the server slices.
     static let dayLength = 10
 }

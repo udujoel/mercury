@@ -102,12 +102,14 @@ final class BriefingDigestTests: XCTestCase {
             "Today's briefing")
     }
 
+    /// The day it is FOR. This expected "Wednesday's", the evening it was
+    /// made, while the strip and the card's colour both said Thursday.
     func testAnOlderBriefingIsNamedByItsDay() {
         XCTAssertEqual(
             BriefingDigest.title(briefingId: "2026-09-03",
                                  generatedAt: day("2026-09-02 23:30"),
                                  now: day("2026-09-04 07:00")),
-            "Wednesday's briefing")
+            "Thursday's briefing")
     }
 
     /// Nothing on the device yet: the card invites you to today's, because

@@ -132,17 +132,22 @@ struct LowSunCard: View {
     let title: String
     let message: String?
     let phase: Sunrise.Phase
+    /// An error's title can be the server's whole sentence.
+    var titleFont = MercuryType.greeting
+    /// And its detail can be a page of HTML.
+    var messageLimit: Int?
     let onRetry: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: MercurySpace.base) {
             Text(title)
-                .font(MercuryType.greeting)
+                .font(titleFont)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let message {
                 Text(message)
                     .font(MercuryType.cardBody)
+                    .lineLimit(messageLimit)
                     .fixedSize(horizontal: false, vertical: true)
             }
 

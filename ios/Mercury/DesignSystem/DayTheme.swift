@@ -61,19 +61,11 @@ struct DayTheme: Equatable {
     /// before. The calendar strip colours its days by the same ids, so the
     /// chosen day and the card below it cannot disagree.
     static func theme(briefingId: String?, now: Date = .now) -> DayTheme {
-        guard let briefingId, let weekday = weekday(of: BriefingID.day(of: briefingId))
+        guard let briefingId, let date = BriefingID.date(of: briefingId)
         else { return theme(for: now) }
-        return theme(weekday: weekday)
-    }
-
-    private static func weekday(of day: String) -> Int? {
-        let parts = day.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
-        let components = DateComponents(year: parts[0], month: parts[1], day: parts[2])
-        return calendar.date(from: components)
-            .map { calendar.component(.weekday, from: $0) }
+        return theme(for: date, calendar: calendar)
     }
 }
 

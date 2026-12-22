@@ -210,8 +210,9 @@ enum BriefingDigest {
     /// `briefingId` is the date the briefing is FOR, derived in the same
     /// timezone the cron is scheduled in.
     ///
-    /// `generatedAt` is still what names the day, because the weekday it
-    /// wants is only in a `Date` — and for anything but today the two agree.
+    /// The weekday comes from the id too. It came from `generatedAt`, so a
+    /// briefing for Monday made on Sunday night was "Sunday's", under a strip
+    /// with Monday chosen and a card in Monday's colour.
     static func title(briefingId: String?, generatedAt: Date?, now: Date = .now) -> String {
         // Same-DAY, not equal. This compared a briefing id against a bare
         // `yyyy-MM-dd` string, which was the same question until 2026-09-07
@@ -227,9 +228,18 @@ enum BriefingDigest {
         // id changed shape.
         guard let briefingId,
               !BriefingID.sameDay(briefingId, dayId.string(from: now)),
-              let generatedAt
+              let weekday = weekday(ofBriefing: briefingId, generatedAt: generatedAt)
         else { return "Today's briefing" }
-        return "\(generatedAt.formatted(.dateTime.weekday(.wide)))'s briefing"
+        return "\(weekday)'s briefing"
+    }
+
+    private static func weekday(ofBriefing id: String, generatedAt: Date?) -> String? {
+        if let day = BriefingID.date(of: id) {
+            var style = Date.FormatStyle.dateTime.weekday(.wide)
+            style.timeZone = .gmt
+            return day.formatted(style)
+        }
+        return generatedAt?.formatted(.dateTime.weekday(.wide))
     }
 
     /// The card's own heading: "Today's briefing", or just "Wednesday". At
