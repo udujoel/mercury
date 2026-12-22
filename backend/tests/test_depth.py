@@ -296,6 +296,47 @@ def test_headlines_are_only_asked_for_when_there_are_some():
     assert "coming up in world," in define(both, {Segment.WORLD: ["s"]})
 
 
+def _merge(draft, revised, *issues):
+    return script_chain._keep_fuller_segments(
+        revised, draft, {"issues": [dict(turn_index=i, type=t) for i, t in issues]}
+    )
+
+
+def test_a_claim_the_editor_called_invented_is_never_put_back():
+    draft = _turns(Segment.WORLD, 400) + _turns(Segment.FOLLOW_UPS, 40)
+    cut = _turns(Segment.WORLD, 200) + _turns(Segment.FOLLOW_UPS, 20)
+    out = _merge(draft, cut, (2, "UNGROUNDED"), (0, "FLAT"), (99, "STALE"))
+    assert out == draft[:2] + cut[2:]
+
+
+def test_a_segment_the_reviser_added_is_kept_in_its_place():
+    draft = _turns(Segment.COLD_OPEN, 50) + _turns(Segment.WORLD, 400)
+    added = _turns(Segment.SIGN_OFF, 20)
+    out = _merge(draft, _turns(Segment.WORLD, 200) + added)
+    assert out == draft + added
+
+
+async def test_a_requested_cut_is_not_undone():
+    draft = _turns(Segment.INBOX, 700) + _turns(Segment.WORLD, 1000)
+    cut = _turns(Segment.INBOX, 300) + _turns(Segment.WORLD, 480)
+
+    class Editor:
+        answers = ['{"issues": []}', json.dumps(script_chain._turns_to_json(cut))]
+
+        async def complete(self, system, prompt, **_):
+            return self.answers.pop(0)
+
+    out = await script_chain._run_critique_and_revise(
+        llm=Editor(),
+        draft_turns=draft,
+        source_data="s",
+        budget=1000,
+        segments=[Segment.INBOX, Segment.WORLD],
+        date="Tuesday, 22 December 2026",
+    )
+    assert script_chain._word_count(out) == 780
+
+
 def test_the_word_plan_adds_up_whatever_is_switched_off():
     for kept in (list(Segment), [Segment.COLD_OPEN, Segment.WORLD]):
         plan = word_plan(1000, kept)

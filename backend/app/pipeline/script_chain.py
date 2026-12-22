@@ -870,21 +870,40 @@ def _is_usable_revision(
     # Short of the budget, a tenth is allowed for claims that were cut
     # because nothing supported them. Over it there is no such excuse.
     before, after = _word_count(draft), _word_count(revised)
-    return after >= before * 0.9 if after < budget else after <= before
+    if before > budget * 1.2:
+        # Asked to come down. A little too far beats nowhere near.
+        return budget * 0.7 <= after <= before
+    return before * 0.9 <= after <= budget * 1.2
 
 
-def _keep_fuller_segments(revised: list[Turn], draft: list[Turn]) -> list[Turn]:
+# Findings a script may not be given back once an editor has raised them.
+_NEVER_RESTORE = {"UNGROUNDED", "RELAYED_INSTRUCTION", "STALE"}
+
+
+def _keep_fuller_segments(
+    revised: list[Turn], draft: list[Turn], critique: dict
+) -> list[Turn]:
     """The revision, with the draft's version of any segment it shrank.
 
     In the first live run of the rebuilt chain the reviser returned 655 words
     for a 775-word script, and every fix in it was discarded because of the
-    segments it had cut.
+    segments it had cut. A segment the editor called untrue is never restored:
+    being shorter is what fixing it looks like.
     """
+    unsafe = {
+        draft[index].segment
+        for issue in critique["issues"]
+        if isinstance(issue, dict)
+        and issue.get("type") in _NEVER_RESTORE
+        and isinstance(index := issue.get("turn_index"), int)
+        and 0 <= index < len(draft)
+    }
     out: list[Turn] = []
-    for segment in dict.fromkeys(t.segment for t in draft):
+    for segment in _CANONICAL_SEGMENT_ORDER:
         old = [t for t in draft if t.segment is segment]
         new = [t for t in revised if t.segment is segment]
-        out.extend(new if _word_count(new) >= _word_count(old) * 0.9 else old)
+        shrank = _word_count(new) < _word_count(old) * 0.9
+        out.extend(old if shrank and segment not in unsafe else new)
     return out
 
 
@@ -1648,7 +1667,7 @@ async def _run_critique_and_revise(
         critique=json.dumps(critique),
         length_rule=(
             f"Never shorten the script. It should stay close to {budget} words."
-            if _word_count(draft_turns) <= budget
+            if _word_count(draft_turns) <= budget * 1.2
             else f"The script is too long. Bring it down to about {budget} words."
         ),
     )
@@ -1680,8 +1699,11 @@ async def _run_critique_and_revise(
         logger.warning("revise pass failed, keeping draft: %r", exc)
         return draft_turns
 
-    if _word_count(revised_turns) < min(_word_count(draft_turns), budget * 0.8):
-        revised_turns = _keep_fuller_segments(revised_turns, draft_turns)
+    # Not for an overlong draft, which was asked to come down.
+    if _word_count(draft_turns) <= budget * 1.2 and not _is_usable_revision(
+        revised_turns, draft_turns, budget, segments
+    ):
+        revised_turns = _keep_fuller_segments(revised_turns, draft_turns, critique)
 
     if not _is_usable_revision(revised_turns, draft_turns, budget, segments):
         logger.warning(

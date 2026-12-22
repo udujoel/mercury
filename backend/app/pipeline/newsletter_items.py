@@ -533,7 +533,8 @@ def _best_window(body: str, needle: str, *, width: int = WINDOW_CHARS) -> str:
         return body[:width]
     step = max(width // 3, 1)
     best, best_score = body[:width], -1
-    for start in range(0, max(len(body) - width, 0) + 1, step):
+    # The last start is the end of the body, which no whole step may reach.
+    for start in (*range(0, len(body) - width, step), len(body) - width):
         window = body[start : start + width]
         score = len(wanted & set(_WORD_RE.findall(window.lower())))
         if score > best_score:

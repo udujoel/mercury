@@ -171,6 +171,8 @@ def test_the_real_recordings_are_still_audible_under_the_voice(name):
     music = load_music_set(name)
     bed = stitch._duck(music.intro[-DUCK_MS:])
     assert bed[:600].dBFS > stitch.VOICE_DBFS - 22
+    # The show ends on the recording's own fade, not on a cut.
+    assert music.outro[-100:].dBFS < MUSIC_DBFS - 30
     assert music.sting.dBFS > MUSIC_DBFS - 10
     assert music.sting[:300].dBFS > MUSIC_DBFS - 12
 

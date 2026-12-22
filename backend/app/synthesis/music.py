@@ -149,7 +149,7 @@ def load_music_set(name: str | None) -> MusicSet | None:
     loaded = MusicSet(
         name=chosen,
         intro=_load(directory / "intro.mp3"),
-        outro=_load(directory / "outro.mp3"),
+        outro=_load(directory / "outro.mp3", ends_the_show=True),
         interlude=_load(directory / "interlude.mp3"),
     )
     if loaded.is_silent:
@@ -166,7 +166,7 @@ def available_sets() -> list[str]:
     return sorted(p.name for p in MUSIC_ROOT.iterdir() if p.is_dir())
 
 
-def _load(path: Path) -> AudioSegment | None:
+def _load(path: Path, *, ends_the_show: bool = False) -> AudioSegment | None:
     if not path.is_file():
         return None
     try:
@@ -187,18 +187,26 @@ def _load(path: Path) -> AudioSegment | None:
         # failing the run over it is not.
         log.error("could not decode music at %s; skipping it", path, exc_info=True)
         return None
-    return _at_level(_audible(clip))
+    return _at_level(_audible(clip, keep_end=ends_the_show))
 
 
-def _audible(clip: AudioSegment) -> AudioSegment:
-    """The clip without the near-silence at either end."""
+def _audible(clip: AudioSegment, *, keep_end: bool = False) -> AudioSegment:
+    """The clip without the near-silence at either end.
+
+    `keep_end` for the outro: no voice follows it, so its recorded fade is
+    the end of the show and cutting it would chop the last note.
+    """
     floor = clip.dBFS - AUDIBLE_BELOW_DB
     loud = [
         at
         for at in range(0, len(clip), _WINDOW_MS)
         if clip[at : at + _WINDOW_MS].dBFS > floor
     ]
-    return clip[loud[0] : loud[-1] + _WINDOW_MS] if loud else clip
+    if not loud:
+        return clip
+    if keep_end:
+        return clip[loud[0] :]
+    return clip[loud[0] : loud[-1] + _WINDOW_MS].fade_out(_WINDOW_MS)
 
 
 def _at_level(clip: AudioSegment) -> AudioSegment:
