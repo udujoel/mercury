@@ -358,6 +358,16 @@ struct Thumbnail: View {
 struct MercuryMark: View {
     @Environment(\.colorScheme) private var colorScheme
 
+    /// The icon's sun, held inside the sky it rises into.
+    ///
+    /// The mark scales by its LONGER side, so on the story page's wide, short
+    /// banner the sun was taller than the sky and its top was sliced flat.
+    /// Square and tall frames are never near the limit.
+    nonisolated static func sunRadius(in size: CGSize) -> CGFloat {
+        let sky = size.height * MercuryArtwork.horizonY
+        return min(max(size.width, size.height) * MercuryArtwork.sunRadius, sky * 0.8)
+    }
+
     var body: some View {
         // `Canvas`, not stacked shapes with offsets and a mask.
         //
@@ -374,7 +384,7 @@ struct MercuryMark: View {
         Canvas { context, size in
             let side = max(size.width, size.height)
             let horizon = size.height * MercuryArtwork.horizonY
-            let radius = side * MercuryArtwork.sunRadius
+            let radius = Self.sunRadius(in: size)
 
             // Resolved here rather than left to the token's dynamic colour,
             // so the drawing follows the appearance it is redrawn for.

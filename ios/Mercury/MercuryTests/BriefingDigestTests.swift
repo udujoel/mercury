@@ -538,3 +538,22 @@ extension BriefingDigestTests {
         XCTAssertEqual(chapter.fill(atMs: 900), 1)
     }
 }
+
+/// The mark that stands in for a missing picture, in the frames it is drawn in.
+final class MercuryMarkTests: XCTestCase {
+
+    /// On the story page's 140pt banner the sun was taller than the sky and
+    /// lost its top.
+    func testTheSunFitsInsideTheSkyOfAWideBanner() {
+        for width in [375.0, 393.0, 440.0, 1024.0] {
+            let size = CGSize(width: width, height: 140)
+            XCTAssertLessThan(MercuryMark.sunRadius(in: size),
+                              size.height * MercuryArtwork.horizonY)
+        }
+    }
+
+    func testASquareMarkKeepsTheIconsProportions() {
+        XCTAssertEqual(MercuryMark.sunRadius(in: CGSize(width: 80, height: 80)),
+                       80 * MercuryArtwork.sunRadius, accuracy: 0.001)
+    }
+}

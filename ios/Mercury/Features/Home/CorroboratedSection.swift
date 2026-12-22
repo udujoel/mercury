@@ -41,8 +41,16 @@ struct CorroboratedSection: View {
                             // Named, not counted. "3 sources" asks the reader to
                             // trust the number; naming them lets the reader judge
                             // it, which is the point of a corroboration claim.
-                            HStack(alignment: .top, spacing: MercurySpace.snug) {
+                            HStack(alignment: .firstTextBaseline, spacing: MercurySpace.snug) {
                                 SourceStack(outlets: item.outlets)
+                                    // The marks are taller than the caption, so
+                                    // aligned by their tops they hung below it.
+                                    // This centres them on the capitals of the
+                                    // first line; a fifth of the mark is half a
+                                    // capital's height, and both scale together.
+                                    .alignmentGuide(.firstTextBaseline) { d in
+                                        d[VerticalAlignment.center] + d.height * 0.21
+                                    }
                                 Text(CorroboratedStories.attribution(item.outlets))
                                     .font(MercuryType.figureCaption)
                                     .foregroundStyle(MercuryColor.inkFaint.color)

@@ -2131,6 +2131,16 @@ button is above the whole section.
 over the full wash, never the accent. The second host's name is accent text,
 and over a full wash it is 4.48:1 on paper. The player asks for 0.6.
 
+**Looking at it found what the tests could not.** On the simulator, in light
+and dark at the default text size, the bar no longer covers the calendar. The
+story page's placeholder sun had its top sliced off: the mark scales by its
+longer side, and that banner is 140pt tall. Larger text sizes and smaller
+phones have not been looked at.
+
+**A tenth of a second of silence is not "playing".** `BrowseWhilePlayingTests`
+failed once in ten runs on a Mac. The likely cause is that its clip ran out
+before the check, so the clip is now ten seconds.
+
 **Still open.** Hosts read "Host A" and "Host B" because the manifest carries
 only the letters; the real names never reach the phone.
 

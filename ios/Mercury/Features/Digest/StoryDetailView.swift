@@ -262,7 +262,7 @@ struct StoryDetailView: View {
                             Rectangle()
                                 .fill(MercuryColor.hairline.color)
                                 .frame(height: 1)
-                                .padding(.leading, MercurySpace.comfortable)
+                                .padding(.horizontal, MercurySpace.comfortable)
                         }
                     }
                 }
