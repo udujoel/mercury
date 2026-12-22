@@ -103,7 +103,9 @@ SEGMENT_DEFINITIONS: dict[str, str] = {
     "calendar": (
         "- calendar   — The day walked chronologically. Flag anything needing prep.\n"
         "               Name attendees. Connect an event to an email or story only\n"
-        "               where a genuine link exists."
+        "               where a genuine link exists, and in a few words: the email\n"
+        "               or story is told in its own segment. An email with no\n"
+        "               event today is not mentioned here."
     ),
     "inbox": (
         "- inbox      — WHAT YOUR NEWSLETTERS SAID, organised by STORY and not by\n"
@@ -141,13 +143,7 @@ SEGMENT_DEFINITIONS: dict[str, str] = {
         "               covering OTHER MAIL by sender and subject only. If a\n"
         "               remainder is given, say the NUMBER rather than listing\n"
         "               them — 'and about twenty other items across your\n"
-        "               newsletters'. Anything genuinely needing action belongs in\n"
-        "               If follow_ups is NOT in the segment list, call out\n"
-        "               anything needing a response HERE instead — explicitly,\n"
-        "               by sender. That guarantee used to live in this segment\n"
-        "               and must not fall through a gap when the listener turns\n"
-        "               follow_ups off, which they can: it is optional and this\n"
-        "               segment is not."
+        "               newsletters'."
     ),
     "world": (
         "- world      — The heart of the show. Pick the TWO stories with the most in\n"
@@ -161,12 +157,25 @@ SEGMENT_DEFINITIONS: dict[str, str] = {
         "               cold open."
     ),
     "follow_ups": (
-        "- follow_ups — Where the listener owes a response. Explicit and actionable."
+        "- follow_ups — Where the listener owes a response. Explicit and actionable:\n"
+        "               who is waiting, what they want and by when. This is the only\n"
+        "               segment that tells these emails, so tell each one once."
     ),
     "sign_off": (
         "- sign_off   — Warm close. Occasionally tie back to a theme. Never generic."
     ),
 }
+
+# Added to `inbox`, one or the other. The listener can turn follow_ups off, and
+# then mail that needs a reply has to be said here or not at all.
+INBOX_WITH_FOLLOW_UPS = (
+    "\n               Mail that needs a reply belongs in follow_ups and is not\n"
+    "               mentioned here."
+)
+INBOX_WITHOUT_FOLLOW_UPS = (
+    "\n               Call out anything needing a response here, explicitly and\n"
+    "               by sender."
+)
 
 # Added to `cold_open` only when a segment that carries stories has some.
 # Asked for headlines with nothing behind them, a model promises a story the
@@ -261,6 +270,10 @@ world, and nowhere else. A short piece of music plays there.
 
 The whole script runs to about {total_words} words, shared out like this:
 {word_plan}
+Tell each email and each story in one segment only, the one the outline puts
+it in. The cold open may tease a story and a calendar event may be linked to an
+email in a few words; nothing else is said twice.
+
 These are real airtime. Reach them by going further into the stories in the
 outline, never by adding more of them or by padding.
 
@@ -329,6 +342,9 @@ Identify every instance of:
 9. SHALLOW — a story in inbox or world that stops at its headline although
    the source data has more: the background, the other side, the
    consequence, or what happens next. Name the detail to add
+10. REPEATED — an email or story told again in a later segment. A one-line
+   tease in the cold open is fine. The fix is to cut it from the segment
+   where it matters less, and to say which that is
 
 Return JSON only:
 {{"issues": [{{"turn_index": 4, "type": "UNGROUNDED",

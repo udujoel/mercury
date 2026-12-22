@@ -302,6 +302,12 @@ def _merge(draft, revised, *issues):
     )
 
 
+def test_a_repeat_the_editor_cut_is_never_put_back():
+    draft = _turns(Segment.INBOX, 400) + _turns(Segment.FOLLOW_UPS, 40)
+    cut = _turns(Segment.INBOX, 200) + _turns(Segment.FOLLOW_UPS, 40)
+    assert _merge(draft, cut, (0, "REPEATED")) == cut
+
+
 def test_a_claim_the_editor_called_invented_is_never_put_back():
     draft = _turns(Segment.WORLD, 400) + _turns(Segment.FOLLOW_UPS, 40)
     cut = _turns(Segment.WORLD, 200) + _turns(Segment.FOLLOW_UPS, 20)

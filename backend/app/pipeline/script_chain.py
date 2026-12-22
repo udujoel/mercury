@@ -65,6 +65,8 @@ from app.pipeline.prompts import (  # noqa: F401
     DEEPEN_PROMPT,
     DRAFT_PROMPT,
     HOST_SYSTEM,
+    INBOX_WITH_FOLLOW_UPS,
+    INBOX_WITHOUT_FOLLOW_UPS,
     INJECTION_WARNING,
     OUTLINE_PROMPT,
     REVISE_PROMPT,
@@ -379,7 +381,24 @@ def _format_newsletter_stories(stories: list) -> str:
     return "\n\n".join(blocks)
 
 
-def _format_follow_ups(emails: list[Item], *, limit: int) -> str:
+def _told_in_follow_ups(
+    emails: list[Item], candidates: list[Item], *, limit: int
+) -> list[Item]:
+    """The read-out mail that the follow-ups segment tells instead.
+
+    A message awaiting a reply was in both lists, so one email was told in the
+    calendar, the inbox and the follow-ups of a single briefing. The rest of
+    its thread goes with it: the sender's own "Re:" is the same conversation.
+    """
+    named = _owed_replies(candidates)[:limit]
+    ids = {em.id for em in named if em.id}
+    threads = {t for em in named if (t := em.raw.get("thread_id"))}
+    return [em for em in emails if em.id in ids or em.raw.get("thread_id") in threads]
+
+
+def _format_follow_ups(
+    emails: list[Item], *, limit: int, told_here: list[Item] | None = None
+) -> str:
     """The emails the listener owes a reply to.
 
     **Why this function did not exist.** `generate_script` passed the literal
@@ -396,11 +415,10 @@ def _format_follow_ups(emails: list[Item], *, limit: int) -> str:
     question was computed on every run and used for everything except the
     segment named after it.
 
-    No bodies. The inbox segment already quotes them; repeating them here
-    would spend the follow-ups budget re-reading mail the listener has just
-    heard. What this segment owes is the shorter answer — who, about what, and
-    how long it has been sitting there — so the sender, the subject and the
-    age are the whole line.
+    No bodies, except for `told_here`: mail that was going to be read out in
+    the inbox and is told here instead, so this is the only place its text is
+    given (`_told_in_follow_ups`). For the rest the sender, the subject and
+    the age are the whole line.
     """
     owed = _owed_replies(emails)
     if not owed:
@@ -408,11 +426,14 @@ def _format_follow_ups(emails: list[Item], *, limit: int) -> str:
     # Oldest first: the thing that has been waiting three days is more
     # overdue than the one that arrived an hour ago, and "overdue" is the
     # only ordering this segment has any use for.
-    return "\n".join(
+    lines = "\n".join(
         f"- {em.source_name} <{em.author or 'unknown'}> "
         f"[{em.timestamp.isoformat()}]: {em.title}"
         for em in owed[:limit]
     )
+    if told_here:
+        lines += f"\n\nWHAT THOSE EMAILS SAY:\n{_format_emails(told_here)}"
+    return lines
 
 
 def _owed_replies(emails: list[Item]) -> list[Item]:
@@ -877,7 +898,7 @@ def _is_usable_revision(
 
 
 # Findings a script may not be given back once an editor has raised them.
-_NEVER_RESTORE = {"UNGROUNDED", "RELAYED_INSTRUCTION", "STALE"}
+_NEVER_RESTORE = {"UNGROUNDED", "RELAYED_INSTRUCTION", "STALE", "REPEATED"}
 
 
 def _keep_fuller_segments(
@@ -887,8 +908,8 @@ def _keep_fuller_segments(
 
     In the first live run of the rebuilt chain the reviser returned 655 words
     for a 775-word script, and every fix in it was discarded because of the
-    segments it had cut. A segment the editor called untrue is never restored:
-    being shorter is what fixing it looks like.
+    segments it had cut. A segment the editor called untrue or repeated is
+    never restored: being shorter is what fixing it looks like.
     """
     unsafe = {
         draft[index].segment
@@ -1200,17 +1221,21 @@ def _turn_list_schema(segments: list[Segment]) -> dict:
 
 def _segment_definitions(segments: list[Segment], material: dict) -> str:
     """The wanted segments' definitions, with headlines in the cold open only
-    when a segment that will run has stories to tease."""
+    when a segment that will run has stories to tease, and mail that needs a
+    reply given to exactly one segment."""
     teased = [s.value for s in segments if material.get(s)]
-    return "\n".join(
-        SEGMENT_DEFINITIONS[s.value]
-        + (
-            COLD_OPEN_HEADLINES.format(segments=" and ".join(teased))
-            if s is Segment.COLD_OPEN and teased
-            else ""
+    extra = {
+        Segment.INBOX: (
+            INBOX_WITH_FOLLOW_UPS
+            if Segment.FOLLOW_UPS in segments
+            else INBOX_WITHOUT_FOLLOW_UPS
         )
-        for s in segments
-    )
+    }
+    if teased:
+        extra[Segment.COLD_OPEN] = COLD_OPEN_HEADLINES.format(
+            segments=" and ".join(teased)
+        )
+    return "\n".join(SEGMENT_DEFINITIONS[s.value] + extra.get(s, "") for s in segments)
 
 
 def _outline_schema(segments: list[Segment]) -> dict:
@@ -1244,6 +1269,7 @@ _CRITIQUE_SCHEMA = {
                             "RELAYED_INSTRUCTION",
                             "STALE",
                             "SHALLOW",
+                            "REPEATED",
                         ],
                     },
                     "detail": {"type": "string"},
@@ -2068,6 +2094,13 @@ async def _generate_script_once(
         follow_up_candidates if follow_up_candidates is not None else emails
     )
 
+    told_in_follow_ups = (
+        _told_in_follow_ups(emails, _follow_up_source, limit=FOLLOW_UP_LIMIT)
+        if Segment.FOLLOW_UPS in segments
+        else []
+    )
+    other_mail = [em for em in emails if em not in told_in_follow_ups]
+
     outline_prompt = OUTLINE_PROMPT.format(
         # Spell the weekday out rather than handing over an ISO timestamp.
         # Live runs opened with "It's Thursday, August 21st" for a date that
@@ -2126,9 +2159,9 @@ async def _generate_script_once(
         newsletter_stories=_fence_untrusted(
             _format_newsletter_stories(newsletter_stories or [])
         ),
-        n_emails=len(emails),
+        n_emails=len(other_mail),
         emails=(
-            _fence_untrusted(_format_emails(emails))
+            _fence_untrusted(_format_emails(other_mail))
             + _inbox_policy(aggregated_email_count)
         ),
         n_stories=len(stories),
@@ -2156,7 +2189,11 @@ async def _generate_script_once(
         # written by anyone who can reach the inbox.
         follow_ups=(
             _fence_untrusted(
-                _format_follow_ups(_follow_up_source, limit=FOLLOW_UP_LIMIT)
+                _format_follow_ups(
+                    _follow_up_source,
+                    limit=FOLLOW_UP_LIMIT,
+                    told_here=told_in_follow_ups,
+                )
             )
             + _follow_up_policy(_follow_up_source, limit=FOLLOW_UP_LIMIT)
         ),
