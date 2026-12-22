@@ -213,7 +213,12 @@ enum BriefingDigest {
     /// The weekday comes from the id too. It came from `generatedAt`, so a
     /// briefing for Monday made on Sunday night was "Sunday's", under a strip
     /// with Monday chosen and a card in Monday's colour.
-    static func title(briefingId: String?, generatedAt: Date?, now: Date = .now) -> String {
+    ///
+    /// "Today" is asked in the server's zone, as the strip asks it. Asked in
+    /// the phone's, a traveller's own briefing for today was called
+    /// "Thursday's" for as long as the two dates differed.
+    static func title(briefingId: String?, generatedAt: Date?, now: Date = .now,
+                      timeZone: TimeZone = BriefingClock.serverTimeZone) -> String {
         // Same-DAY, not equal. This compared a briefing id against a bare
         // `yyyy-MM-dd` string, which was the same question until 2026-09-07
         // and has been a different one since: today's briefing is
@@ -227,7 +232,7 @@ enum BriefingDigest {
         // each was quietly answering a question nobody had asked since the
         // id changed shape.
         guard let briefingId,
-              !BriefingID.sameDay(briefingId, dayId.string(from: now)),
+              !BriefingID.sameDay(briefingId, AppDelegate.briefingId(for: now, timeZone: timeZone)),
               let weekday = weekday(ofBriefing: briefingId, generatedAt: generatedAt)
         else { return "Today's briefing" }
         return "\(weekday)'s briefing"
@@ -250,18 +255,6 @@ enum BriefingDigest {
         guard !title.hasPrefix("Today"), title.hasSuffix(suffix) else { return title }
         return String(title.dropLast(suffix.count))
     }
-
-    /// Fixed locale and calendar: this formats a machine identifier, and a
-    /// user on a non-Gregorian calendar would otherwise produce a string the
-    /// backend never wrote.
-    private static let dayId: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
 
     // MARK: - Lengths
 

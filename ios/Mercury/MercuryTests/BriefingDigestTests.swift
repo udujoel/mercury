@@ -98,7 +98,7 @@ final class BriefingDigestTests: XCTestCase {
         XCTAssertEqual(
             BriefingDigest.title(briefingId: "2026-09-04",
                                  generatedAt: day("2026-09-03 23:30"),
-                                 now: day("2026-09-04 07:00")),
+                                 now: day("2026-09-04 07:00"), timeZone: .current),
             "Today's briefing")
     }
 
@@ -108,8 +108,25 @@ final class BriefingDigestTests: XCTestCase {
         XCTAssertEqual(
             BriefingDigest.title(briefingId: "2026-09-03",
                                  generatedAt: day("2026-09-02 23:30"),
-                                 now: day("2026-09-04 07:00")),
+                                 now: day("2026-09-04 07:00"), timeZone: .current),
             "Thursday's briefing")
+    }
+
+    /// Evening in New York on the 3rd is already the 4th in Lisbon, where the
+    /// server filed the briefing. It is still today's.
+    func testTodayIsAskedInTheServersZone() throws {
+        let lisbon = try XCTUnwrap(TimeZone(identifier: "Europe/Lisbon"))
+        let newYork = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-09-04T00:30:00Z"))
+
+        XCTAssertEqual(
+            BriefingDigest.title(briefingId: "2026-09-04-0035", generatedAt: instant,
+                                 now: instant, timeZone: lisbon),
+            "Today's briefing")
+        XCTAssertEqual(
+            BriefingDigest.title(briefingId: "2026-09-04-0035", generatedAt: instant,
+                                 now: instant, timeZone: newYork),
+            "Friday's briefing")
     }
 
     /// Nothing on the device yet: the card invites you to today's, because
@@ -117,7 +134,7 @@ final class BriefingDigestTests: XCTestCase {
     func testNoManifestReadsAsToday() {
         XCTAssertEqual(
             BriefingDigest.title(briefingId: nil, generatedAt: nil,
-                                 now: day("2026-09-04 07:00")),
+                                 now: day("2026-09-04 07:00"), timeZone: .current),
             "Today's briefing")
     }
 
