@@ -66,7 +66,10 @@ struct TranscriptView: View {
                 // Half a screen of air at each end, so the first and last
                 // lines can still reach the reading position rather than
                 // stopping at the edge of the scroll view.
-                .padding(.vertical, MercurySpace.section)
+                .padding(.top, MercurySpace.section)
+                // At least the height of the fade `PlayerView` masks over the
+                // foot of the script, or the last line can never leave it.
+                .padding(.bottom, MercurySpace.major)
             }
             .onChange(of: activeTurn?.id) { _, id in
                 guard let id else { return }

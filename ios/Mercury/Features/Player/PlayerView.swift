@@ -100,10 +100,7 @@ struct PlayerView: View {
             }
             .padding(.bottom, MercurySpace.snug)
         }
-        .background {
-            AmbientBackground(seed: "briefing", intensity: Self.washIntensity)
-                .ignoresSafeArea()
-        }
+        .background { PlayerBackdrop() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { masthead }
@@ -195,6 +192,18 @@ struct PlayerView: View {
             .foregroundStyle(MercuryColor.inkFaint.color)
             .frame(maxWidth: .infinity)
             .accessibilityLabel("This briefing is private to this device")
+    }
+}
+
+/// The player's washed page, as a view with nothing in it that can change.
+///
+/// `PlayerView`'s body runs twenty times a second while audio plays. Built
+/// inline there, `AmbientBackground` got a new `date` on every pass, so
+/// SwiftUI could not skip it and re-rendered a full-screen mesh each time.
+private struct PlayerBackdrop: View {
+    var body: some View {
+        AmbientBackground(seed: "briefing", intensity: PlayerView.washIntensity)
+            .ignoresSafeArea()
     }
 }
 

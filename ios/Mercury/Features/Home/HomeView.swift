@@ -21,6 +21,9 @@ struct HomeView: View {
     @State private var showArchive = false
     @State private var showSettings = false
     @State private var regenerateNote: String?
+    /// Where a briefing that is on screen but not in the engine was left.
+    /// Kept with its id, so one day's place is never drawn on another's bar.
+    @State private var savedPosition: (briefingId: String, ms: Int)?
 
     /// Says what actually happens next, which is nothing visible for some
     /// minutes. A spinner that finishes while the briefing is still being
@@ -98,6 +101,12 @@ struct HomeView: View {
                              generatedAt: appState.manifest?.generatedAt)
     }
 
+    private var savedPositionMs: Int {
+        guard let savedPosition, savedPosition.briefingId == appState.manifest?.briefingId
+        else { return 0 }
+        return savedPosition.ms
+    }
+
     /// "today's briefing" mid-sentence, but "Friday's briefing" unchanged: a
     /// weekday keeps its capital. The all-caps label this title replaced hid
     /// the difference.
@@ -109,7 +118,12 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    GreetingHeader(date: .now)
+                    // Re-read each minute. Built once, the header kept
+                    // saying "Good morning" to someone who came back to an
+                    // app still in memory at one o'clock.
+                    TimelineView(.everyMinute) { context in
+                        GreetingHeader(date: context.date)
+                    }
 
                     // Task 19, asked for twice. The archive has held this
                     // since task 10; it lived behind a button at the BOTTOM
@@ -157,7 +171,8 @@ struct HomeView: View {
                         // A closure, so only the bar that calls it is redrawn
                         // twenty times a second rather than all of Home.
                         positionMs: {
-                            appState.isPlaybackCurrent ? appState.playback.positionMs : 0
+                            appState.isPlaybackCurrent ? appState.playback.positionMs
+                                                       : savedPositionMs
                         },
                         onPlay: play,
                         // NOT `play`. Retry follows a failed fetch, and
@@ -345,6 +360,11 @@ struct HomeView: View {
             // here rather than on the play path — pressing play must never
             // wait on a screen you may not open.
             .task(id: appState.manifest?.briefingId) { await appState.loadDigest() }
+            .task(id: appState.manifest?.briefingId) {
+                guard let manifest = appState.manifest else { return }
+                savedPosition = (manifest.briefingId,
+                                 await appState.savedPositionMs(for: manifest))
+            }
             // The calendar strip needs the archive, and until now the only
             // thing that loaded it was the archive SHEET's own `.task` — so
             // a strip on Home would have stayed empty until someone opened
