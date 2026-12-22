@@ -90,8 +90,15 @@ def apply_to_environment(user_settings) -> None:
 # female. Matched to the host NAMES, exactly like the ElevenLabs pair — these
 # were the other half of the same bug, and stayed invisible for months
 # because they are only reached when ElevenLabs fails.
-DEFAULT_GOOGLE_VOICE_A = "en-US-Neural2-F"
-DEFAULT_GOOGLE_VOICE_B = "en-US-Neural2-D"
+#
+# Chirp 3: HD, not Neural2. Same API and same key, and the first million
+# characters a month are free, against roughly 400,000 for two standard
+# briefings a day. Kore is a woman's voice and Achird a man's, to match the
+# host names; `google_tts` drops to Neural2 if a project cannot use them.
+DEFAULT_GOOGLE_VOICE_A = "en-US-Chirp3-HD-Kore"
+DEFAULT_GOOGLE_VOICE_B = "en-US-Chirp3-HD-Achird"
+
+DEFAULT_LLM_MODEL = "gemini-3.5-flash-lite"
 
 # Alice: British, female, clear — and premade, so the free tier can speak
 # her. Host A — Mara.
@@ -120,6 +127,7 @@ _BLANK_DEFAULTS = {
     # voice the API picks, with nothing in the log saying why.
     "tts_voice_host_a": DEFAULT_GOOGLE_VOICE_A,
     "tts_voice_host_b": DEFAULT_GOOGLE_VOICE_B,
+    "llm_model": DEFAULT_LLM_MODEL,
 }
 
 
@@ -130,7 +138,11 @@ class Settings(BaseSettings):
 
     # LLM
     gemini_api_key: str = ""
-    llm_model: str = "gemini-2.5-flash"
+    # Chosen rather than inherited (ROADMAP task 64), and pinned with a
+    # thinking level: this model's default is "minimal", which writes short,
+    # shallow scripts. "" sends no level; the 2.x models ignore it.
+    llm_model: str = DEFAULT_LLM_MODEL
+    llm_thinking_level: str = "high"
 
     # text-embedding-004 is RETIRED — it 404s against v1beta as of Aug 2026,
     # despite being what the PRD and the original scaffold specified.
@@ -170,6 +182,7 @@ class Settings(BaseSettings):
         "elevenlabs_voice_b",
         "tts_voice_host_a",
         "tts_voice_host_b",
+        "llm_model",
         mode="before",
     )
     @classmethod

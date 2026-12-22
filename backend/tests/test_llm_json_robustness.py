@@ -36,6 +36,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
+import httpx
 import pytest
 
 from app.core.schemas import BriefingLength, Segment
@@ -60,7 +61,13 @@ from app.pipeline.script_chain import (
     parse_json_response,
 )
 from app.providers.fake import FakeLLMProvider, _draft_json, _revised_json
-from app.providers.gemini import GeminiProvider, _generation_config
+from app.providers.gemini import (
+    GeminiAPIError,
+    GeminiProvider,
+    _generation_config,
+    _is_same_model,
+    _wire_schema,
+)
 
 DATE = datetime(2026, 8, 27, 7, 0, tzinfo=UTC)
 
@@ -162,46 +169,161 @@ def test_disagreement_gate_sees_typographic_apostrophes():
 # ──────────────────────────────────────────────────────────────
 
 
-def test_generation_config_carries_temperature_and_mime_type():
-    config = _generation_config(0.7, json_mode=True, response_schema=None)
-    assert config["temperature"] == 0.7
-    assert config["response_mime_type"] == "application/json"
+def test_generation_config_for_a_2x_model():
+    config = _generation_config("gemini-2.5-flash", 0.7, True, None, "high")
+    assert config == {"temperature": 0.7, "responseMimeType": "application/json"}
 
 
-def test_generation_config_carries_the_schema():
-    config = _generation_config(0.7, True, _TURN_LIST_SCHEMA)
-    assert config["response_schema"] is _TURN_LIST_SCHEMA
+def test_generation_config_for_gemini_3_sends_thinking_and_no_temperature():
+    """Gemini 3 deprecates the sampling parameters, and its small models
+    think as little as possible unless told otherwise, which is what took
+    briefings from eight minutes to three."""
+    config = _generation_config("gemini-3.5-flash-lite", 0.7, False, None, "high")
+    assert config == {"thinkingConfig": {"thinkingLevel": "high"}}
+    assert _generation_config("gemini-3.5-flash-lite", 0.7, False, None, "") == {}
 
 
-def test_generation_config_is_plain_when_not_json_mode():
-    assert _generation_config(0.9, False, _TURN_LIST_SCHEMA) == {"temperature": 0.9}
+def test_generation_config_ignores_the_schema_when_not_json_mode():
+    config = _generation_config("gemini-2.5-flash", 0.9, False, _TURN_LIST_SCHEMA)
+    assert config == {"temperature": 0.9}
 
 
-def test_all_three_settings_reach_the_wire_together():
-    """Builds the real request the SDK would send. No network —
-    _prepare_request is pure.
-
-    Worth pinning precisely because response_mime_type was accused of being
-    dropped here and was not: the SDK MERGES a per-call config over the
-    model-level one. There is now only one config, so the question cannot
-    arise again either way.
-    """
-    provider = GeminiProvider(api_key="offline-test-key", model="gemini-2.5-flash")
-    model = provider._build_model(
-        "system instruction",
-        _generation_config(0.7, True, _TURN_LIST_SCHEMA),
+def test_a_field_named_type_survives_the_wire_spelling():
+    """Schema TYPES are upper-cased; the critique has a FIELD called type."""
+    wire = _wire_schema(
+        {"type": "object", "properties": {"type": {"type": "string", "enum": ["a"]}}}
     )
-    request = model._prepare_request(
-        contents="hello",
-        generation_config=None,
-        safety_settings=None,
-        tools=None,
-        tool_config=None,
+    assert wire == {
+        "type": "OBJECT",
+        "properties": {"type": {"type": "STRING", "enum": ["a"]}},
+    }
+
+
+def _provider(answers, **kwargs) -> tuple[GeminiProvider, list[httpx.Request]]:
+    """A provider whose network is a list of (status, body) or exceptions."""
+    seen: list[httpx.Request] = []
+    queue = list(answers)
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        answer = queue.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        status, body = answer
+        return httpx.Response(status, json=body)
+
+    kwargs.setdefault("model", "gemini-3.5-flash-lite")
+    provider = GeminiProvider(
+        api_key="offline-test-key", transport=httpx.MockTransport(handle), **kwargs
     )
-    assert request.generation_config.temperature == pytest.approx(0.7)
-    assert request.generation_config.response_mime_type == "application/json"
-    schema = request.generation_config.response_schema
-    assert set(schema.items.required) == {"speaker", "segment", "text"}
+    return provider, seen
+
+
+def _answer(text="[]", served="gemini-3.5-flash-lite") -> tuple[int, dict]:
+    return 200, {
+        "candidates": [{"content": {"parts": [{"text": text}]}}],
+        "modelVersion": served,
+    }
+
+
+@pytest.fixture
+def _no_backoff(monkeypatch):
+    async def instantly(_):
+        return None
+
+    monkeypatch.setattr("app.providers.gemini.asyncio.sleep", instantly)
+
+
+async def test_the_whole_request_reaches_the_wire():
+    provider, seen = _provider([_answer()], thinking_level="high")
+    await provider.complete(
+        "be brief", "hello", json_mode=True, response_schema=_TURN_LIST_SCHEMA
+    )
+    body = json.loads(seen[0].content)
+    assert body["systemInstruction"]["parts"][0]["text"] == "be brief"
+    assert body["contents"][0]["parts"][0]["text"] == "hello"
+    config = body["generationConfig"]
+    assert config["thinkingConfig"] == {"thinkingLevel": "high"}
+    assert config["responseMimeType"] == "application/json"
+    assert config["responseSchema"]["type"] == "ARRAY"
+    assert {s["category"]: s["threshold"] for s in body["safetySettings"]} == {
+        "HARM_CATEGORY_HARASSMENT": "BLOCK_NONE",
+        "HARM_CATEGORY_HATE_SPEECH": "BLOCK_NONE",
+        "HARM_CATEGORY_SEXUALLY_EXPLICIT": "BLOCK_NONE",
+        "HARM_CATEGORY_DANGEROUS_CONTENT": "BLOCK_NONE",
+    }
+
+
+async def test_the_key_travels_in_a_header_and_never_in_the_url():
+    """httpx logs every URL at INFO, and an Actions log is kept for 90 days."""
+    provider, seen = _provider([_answer()])
+    await provider.complete("s", "p")
+    assert "offline-test-key" not in str(seen[0].url)
+    assert seen[0].headers["x-goog-api-key"] == "offline-test-key"
+
+
+async def test_a_substituted_model_is_said_out_loud_once(caplog):
+    """The briefing halved on 2 December and nothing in the log said why."""
+    other = _answer(served="gemini-3.5-flash-lite")
+    provider, _ = _provider([other, other], model="gemini-2.5-flash")
+    await provider.complete("s", "p")
+    await provider.complete("s", "p")
+    warned = [r for r in caplog.records if "different model" in r.message]
+    assert len(warned) == 1
+
+    caplog.clear()
+    exact, _ = _provider([_answer(served="gemini-3.5-flash-lite-001")])
+    await exact.complete("s", "p")
+    assert not [r for r in caplog.records if "different model" in r.message]
+
+
+@pytest.mark.parametrize(
+    ("asked", "served", "same"),
+    [
+        ("gemini-3.5-flash", "gemini-3.5-flash-lite", False),
+        ("gemini-3.5-flash", "gemini-3.5-flash-001", True),
+        ("gemini-3.5-flash", "gemini-3.5-flash-preview-11-2026", True),
+        ("gemini-3.5-flash", "gemini-3x5-flash", False),
+    ],
+)
+def test_a_lite_answer_is_not_the_same_model(asked, served, same):
+    assert _is_same_model(asked, served) is same
+
+
+async def test_rate_limits_are_retried_and_a_bad_request_is_not(_no_backoff):
+    busy = (429, {"error": {"message": "slow down"}})
+    provider, seen = _provider([busy, (503, {}), _answer("done")])
+    assert await provider.complete("s", "p") == "done"
+    assert len(seen) == 3
+
+    bad = (400, {"error": {"message": "unknown field"}})
+    provider, seen = _provider([bad])
+    with pytest.raises(GeminiAPIError, match="400 unknown field"):
+        await provider.complete("s", "p")
+    assert len(seen) == 1
+
+
+async def test_a_timeout_gets_one_more_go_not_five(_no_backoff):
+    """Each one costs four minutes of a run that must finish in twenty."""
+    provider, seen = _provider([httpx.ReadTimeout("slow")] * 5)
+    with pytest.raises(httpx.ReadTimeout):
+        await provider.complete("s", "p")
+    assert len(seen) == 2
+
+
+async def test_streaming_yields_the_answer_and_not_the_thinking():
+    events = [
+        {"candidates": [{"content": {"parts": [{"text": "hmm", "thought": True}]}}]},
+        {"candidates": [{"content": {"parts": [{"text": "Good "}]}}]},
+        {"candidates": [{"content": {"parts": [{"text": "morning."}]}}]},
+    ]
+    sse = "".join(f"data: {json.dumps(e)}\r\n\r\n" for e in events)
+    provider = GeminiProvider(
+        api_key="offline-test-key",
+        model="gemini-3.5-flash-lite",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, text=sse)),
+    )
+    assert "".join([c async for c in provider.stream("s", "p")]) == "Good morning."
 
 
 def test_turn_schema_matches_what_the_parser_accepts():
@@ -556,39 +678,28 @@ async def test_draft_of_entirely_malformed_turns_is_retried():
     assert [t.text for t in turns] == ["Good morning.", "Here we go."]
 
 
-def test_response_schemas_are_accepted_by_the_real_sdk():
-    """The fake ignores response_schema, so nothing else proves these convert.
+def test_response_schemas_fit_the_apis_own_schema_type():
+    """The fake ignores response_schema, so nothing else proves these are valid.
 
     A schema using a keyword outside Gemini's OpenAPI subset would pass the
     entire suite and then fail on every live run — a total generation outage
-    shipped by a green CI. This builds a real GenerativeModel offline (no
-    network, no valid key needed) and checks the schema survives conversion.
+    shipped by a green CI. Parsing into Google's published proto rejects an
+    unknown field or type name offline.
     """
-    genai = pytest.importorskip("google.generativeai")
+    protos = pytest.importorskip("google.generativeai.protos")
     from app.pipeline.script_chain import (
         _CRITIQUE_SCHEMA,
         _OUTLINE_SCHEMA,
         _TURN_LIST_SCHEMA,
     )
-    from app.providers.gemini import _generation_config
 
-    genai.configure(api_key="offline-construction-only")
-    expected = {"_TURN_LIST_SCHEMA": 5, "_OUTLINE_SCHEMA": 6, "_CRITIQUE_SCHEMA": 6}
-    for name, schema in [
-        ("_TURN_LIST_SCHEMA", _TURN_LIST_SCHEMA),
-        ("_OUTLINE_SCHEMA", _OUTLINE_SCHEMA),
-        ("_CRITIQUE_SCHEMA", _CRITIQUE_SCHEMA),
+    for schema, kind in [
+        (_TURN_LIST_SCHEMA, "ARRAY"),
+        (_OUTLINE_SCHEMA, "OBJECT"),
+        (_CRITIQUE_SCHEMA, "OBJECT"),
     ]:
-        model = genai.GenerativeModel(
-            model_name="gemini-2.5-flash",
-            system_instruction="x",
-            generation_config=_generation_config(0.7, True, schema),
-        )
-        request = model._prepare_request(contents="hi", tools=None, tool_config=None)
-        config = request.generation_config
-        assert config.response_mime_type == "application/json", name
-        # 5 == ARRAY, 6 == OBJECT in the Schema.Type proto enum.
-        assert config.response_schema.type_ == expected[name], name
+        parsed = protos.Schema.from_json(json.dumps(_wire_schema(schema)))
+        assert parsed.type_.name == kind
 
 
 # ──────────────────────────────────────────────────────────────

@@ -47,7 +47,7 @@ from app.core.schemas import (
 )
 from app.core.tz import user_tz
 from app.ingestion.gmail import MAX_MESSAGES
-from app.pipeline.census import RunCensus
+from app.pipeline.census import RunCensus, annotate
 from app.pipeline.cluster_verify import probe_threshold, verify_stories
 from app.pipeline.dedup import build_stories
 from app.pipeline.digest import (
@@ -56,11 +56,13 @@ from app.pipeline.digest import (
     build_enrichment_prompt,
     digest_stories,
     enrich_stories,
+    research_background,
     research_subjects,
     stories_to_enrich,
 )
 from app.pipeline.ranking import score_stories, topic_centroid
 from app.pipeline.relevance import judge_personal_relevance
+from app.pipeline.script_chain import resolve_segments, scale_budget
 from app.synthesis.music import DEFAULT_SET as DEFAULT_MUSIC_SET
 from app.synthesis.stitch import synthesize_briefing
 from app.synthesis.storage import BriefingStorage, build_storage
@@ -392,6 +394,11 @@ async def generate_briefing(
             may_be_empty=True,
         )
 
+        if research_provider is _UNSET:
+            research_provider = _real_build_research_provider()
+        # Copies, so `all_stories` and the desk are untouched. Never raises.
+        world_stories = await research_background(world_stories, research_provider)
+
         if generate_script is None:
             raise RuntimeError(
                 "generate_script is not available (app.pipeline.script_chain "
@@ -539,8 +546,6 @@ async def generate_briefing(
         # capped by count and by wall clock, and returns an empty dict on any
         # failure, so the worst case is the digest that would have been saved
         # anyway (rule 7).
-        if research_provider is _UNSET:
-            research_provider = _real_build_research_provider()
         if research_provider is not None:
             found = await research_subjects(digest.stories, research_provider)
             digest = digest.model_copy(
@@ -566,6 +571,7 @@ async def generate_briefing(
             ),
             made=len(turns),
         )
+        _warn_if_short(manifest, world_stories, length, disabled_segments)
         # `browsable`, not `all_stories`. The desk deliberately shows only what
         # the wider press or a newsletter carried (`digest_stories` drops
         # personal mail), so measuring it against every cluster fires on a
@@ -584,6 +590,34 @@ async def generate_briefing(
             storage.save, briefing_id, audio_bytes, audio_format, manifest, digest
         )
         return manifest
+
+
+def _warn_if_short(
+    manifest: BriefingManifest,
+    world_stories: list[Story],
+    length: BriefingLength,
+    disabled_segments: list[str] | None,
+) -> None:
+    """Say so when a briefing lands far under the length that was asked for.
+
+    Every briefing from 2 December 2026 was under half its length, for three
+    weeks, in runs that all reported success (ROADMAP task 65). Only on a day
+    with news in it: a short briefing about nothing is the right length.
+    """
+    if not world_stories:
+        return
+    asked = scale_budget(
+        LENGTH_BUDGETS[length]["words"], resolve_segments(disabled_segments)
+    )
+    words = sum(len(turn.text.split()) for turn in manifest.turns)
+    if words >= asked * 0.7:
+        return
+    message = (
+        f"short briefing: {words} words against {asked} asked for "
+        f"({manifest.duration_ms / 60000:.1f} minutes)"
+    )
+    log.warning("%s", message)
+    annotate(message)
 
 
 async def _ingest_concurrently(

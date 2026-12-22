@@ -1,8 +1,11 @@
 """
-Script generation chain — Phase 2: outline -> draft -> critique -> revise
-(four passes).
+Script generation chain: outline -> draft -> deepen -> critique -> revise.
 
-Uses OUTLINE_PROMPT / DRAFT_PROMPT / CRITIQUE_PROMPT / REVISE_PROMPT /
+Deepen only runs for a segment that has material and came back short; it is
+what keeps a model that writes briefly from shipping a briefing that says
+little (ROADMAP task 65).
+
+Uses OUTLINE_PROMPT / DRAFT_PROMPT / DEEPEN_PROMPT / CRITIQUE_PROMPT / REVISE_PROMPT /
 HOST_SYSTEM from `app.pipeline.prompts` verbatim. The JSON-parsing helper is
 lifted from `scripts/spike_04_llm.py` (`parse_json_response`) rather than
 reinvented — LLMs routinely wrap JSON in fences and prose, and that helper
@@ -28,6 +31,7 @@ one generation call; nothing here persists a body anywhere.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -56,9 +60,13 @@ from app.core.schemas import (
 # test modules already reference — and a fence whose name changes is a fence
 # somebody forgets to apply.
 from app.pipeline.prompts import (  # noqa: F401
+    COLD_OPEN_HEADLINES,
     CRITIQUE_PROMPT,
+    DEEPEN_PROMPT,
     DRAFT_PROMPT,
     HOST_SYSTEM,
+    INBOX_WITH_FOLLOW_UPS,
+    INBOX_WITHOUT_FOLLOW_UPS,
     INJECTION_WARNING,
     OUTLINE_PROMPT,
     REVISE_PROMPT,
@@ -373,7 +381,24 @@ def _format_newsletter_stories(stories: list) -> str:
     return "\n\n".join(blocks)
 
 
-def _format_follow_ups(emails: list[Item], *, limit: int) -> str:
+def _told_in_follow_ups(
+    emails: list[Item], candidates: list[Item], *, limit: int
+) -> list[Item]:
+    """The read-out mail that the follow-ups segment tells instead.
+
+    A message awaiting a reply was in both lists, so one email was told in the
+    calendar, the inbox and the follow-ups of a single briefing. The rest of
+    its thread goes with it: the sender's own "Re:" is the same conversation.
+    """
+    named = _owed_replies(candidates)[:limit]
+    ids = {em.id for em in named if em.id}
+    threads = {t for em in named if (t := em.raw.get("thread_id"))}
+    return [em for em in emails if em.id in ids or em.raw.get("thread_id") in threads]
+
+
+def _format_follow_ups(
+    emails: list[Item], *, limit: int, told_here: list[Item] | None = None
+) -> str:
     """The emails the listener owes a reply to.
 
     **Why this function did not exist.** `generate_script` passed the literal
@@ -390,11 +415,10 @@ def _format_follow_ups(emails: list[Item], *, limit: int) -> str:
     question was computed on every run and used for everything except the
     segment named after it.
 
-    No bodies. The inbox segment already quotes them; repeating them here
-    would spend the follow-ups budget re-reading mail the listener has just
-    heard. What this segment owes is the shorter answer — who, about what, and
-    how long it has been sitting there — so the sender, the subject and the
-    age are the whole line.
+    No bodies, except for `told_here`: mail that was going to be read out in
+    the inbox and is told here instead, so this is the only place its text is
+    given (`_told_in_follow_ups`). For the rest the sender, the subject and
+    the age are the whole line.
     """
     owed = _owed_replies(emails)
     if not owed:
@@ -402,11 +426,14 @@ def _format_follow_ups(emails: list[Item], *, limit: int) -> str:
     # Oldest first: the thing that has been waiting three days is more
     # overdue than the one that arrived an hour ago, and "overdue" is the
     # only ordering this segment has any use for.
-    return "\n".join(
+    lines = "\n".join(
         f"- {em.source_name} <{em.author or 'unknown'}> "
         f"[{em.timestamp.isoformat()}]: {em.title}"
         for em in owed[:limit]
     )
+    if told_here:
+        lines += f"\n\nWHAT THOSE EMAILS SAY:\n{_format_emails(told_here)}"
+    return lines
 
 
 def _owed_replies(emails: list[Item]) -> list[Item]:
@@ -467,13 +494,29 @@ def _follow_up_policy(emails: list[Item], *, limit: int) -> str:
     return ""
 
 
-# How much of an article body the model sees. Feed summaries are short but
-# trafilatura full-text extraction is not, and a dozen whole articles would
-# dominate the prompt. Deliberately used for BOTH the outline block and the
-# source-data block: the critique pass fact-checks the draft against source
-# data, so if the draft could see a paragraph the critique cannot, every
-# claim drawn from it is flagged as ungrounded and then "fixed" out.
-_STORY_BODY_CHARS = 700
+# How much of each article the model sees. The lead article carries the story
+# and the other outlets carry what they saw differently, which is what the
+# hosts argue about (rule 2). It was 700 characters of one article, and no
+# prompt can make two hosts go deeper than two paragraphs.
+#
+# Deliberately used for BOTH the outline block and the source-data block: the
+# critique pass fact-checks the draft against source data, so if the draft
+# could see a paragraph the critique cannot, every claim drawn from it is
+# flagged as ungrounded and then "fixed" out.
+_LEAD_BODY_CHARS = 2600
+_OTHER_BODY_CHARS = 900
+_OTHER_BODIES = 3
+
+
+def _excerpt(body: str, limit: int) -> str:
+    """The first `limit` characters, ended at a sentence where possible, so
+    the hosts are never handed half a claim."""
+    body = body.strip()
+    if len(body) <= limit:
+        return body
+    cut = body[:limit]
+    end = max(cut.rfind(mark) for mark in (". ", "! ", "? ", ".\n"))
+    return cut[: end + 1] if end > limit // 2 else cut
 
 
 def _format_stories(stories: list[Story]) -> str:
@@ -487,24 +530,44 @@ def _format_stories(stories: list[Story]) -> str:
     if not stories:
         return "(none — no clustered news stories today)"
 
-    lines = []
+    blocks = []
     for story in stories:
         item = story.canonical
         sources = ", ".join(story.source_names)
-        lines.append(
-            f"- {item.title} [{item.source_name}, {item.timestamp.isoformat()}]"
-        )
-        # Distinct sources, not members. One publication running a follow-up
-        # on its own story is ordinary — see the two-feeds-one-publication
-        # note in app/ingestion/rss.py — and `cluster_size` counts members,
-        # so it told the model three sources had covered a story one had.
-        lines.append(f"  Covered by {len(story.source_names)} source(s): {sources}")
+        lines = [
+            f"- {item.title} [{item.source_name}, {item.timestamp.isoformat()}]",
+            # Distinct sources, not members. One publication running a
+            # follow-up on its own story is ordinary — see the
+            # two-feeds-one-publication note in app/ingestion/rss.py.
+            f"  Covered by {len(story.source_names)} source(s): {sources}",
+        ]
         if item.url:
             lines.append(f"  {item.url}")
-        body = item.body[:_STORY_BODY_CHARS].strip()
+        body = _excerpt(item.body, _LEAD_BODY_CHARS)
         if body:
             lines.append(f"  {body}")
-    return "\n".join(lines)
+        # Articles only. A newsletter in the cluster is a whole issue, and its
+        # first 900 characters are usually about something else.
+        # One each, or three follow-ups from one outlet crowd out the rest.
+        others: dict[str, Item] = {}
+        for m in story.members:
+            if (
+                m.source_type is SourceType.RSS
+                and m.source_name != item.source_name
+                and m.body.strip()
+            ):
+                others.setdefault(m.source_name, m)
+        for other in list(others.values())[:_OTHER_BODIES]:
+            lines.append(
+                f"  {other.source_name} reports ({other.title}): "
+                f"{_excerpt(other.body, _OTHER_BODY_CHARS)}"
+            )
+        if story.research is not None:
+            cites = ", ".join(source.title for source in story.research.sources)
+            lines.append(f"  BACKGROUND: {story.research.summary}")
+            lines.append(f"  (background reported by: {cites})")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
 
 
 def _inbox_policy(aggregated_count: int) -> str:
@@ -573,14 +636,10 @@ def _flatten_source_text(
             f"{newsletter_remainder} further newsletter items, "
             "not individually listed."
         )
-    for story in newsletter_stories or []:
-        outlets = ", ".join(story.outlets)
-        parts.append(f"{story.subject} {story.headline} {outlets}")
-        parts.extend(item.gist for item in story.items)
-        research = story.research
-        if research is not None:
-            parts.append(research.summary)
-            parts.extend(source.title for source in research.sources)
+    if newsletter_stories:
+        # The same block the outline gets. Flattened to bare gists, the draft
+        # could not tell which newsletter had said what.
+        parts.append(_format_newsletter_stories(newsletter_stories))
     if aggregated_count > 0:
         # The count belongs in the SOURCE block, not only in the outline.
         # check_grounding flags any number in the script that is absent from
@@ -626,7 +685,13 @@ def _validate_turn(raw_turn: Any, index: int) -> Turn | None:
         return None
 
     try:
-        return Turn(speaker=speaker, segment=Segment(segment), text=text.strip())
+        return Turn(
+            speaker=speaker,
+            segment=Segment(segment),
+            text=text.strip(),
+            # `is True`: a missing or odd value costs a sting, not a turn.
+            starts_story=raw_turn.get("starts_story") is True,
+        )
     except Exception as exc:  # pydantic validation failure
         logger.warning("skipping turn %d: %s", index, exc)
         return None
@@ -754,6 +819,24 @@ def _has_valid_segment_coverage_and_order(
     return True
 
 
+# Relative airtime. World and inbox are where depth lives.
+_SEGMENT_WEIGHTS = {
+    Segment.COLD_OPEN: 9,
+    Segment.WEATHER: 3,
+    Segment.CALENDAR: 12,
+    Segment.INBOX: 25,
+    Segment.WORLD: 43,
+    Segment.FOLLOW_UPS: 4,
+    Segment.SIGN_OFF: 4,
+}
+
+
+def word_plan(budget: int, segments: list[Segment]) -> dict[Segment, int]:
+    """The budget shared out by segment, in canonical order."""
+    total = sum(_SEGMENT_WEIGHTS[s] for s in segments)
+    return {s: round(budget * _SEGMENT_WEIGHTS[s] / total) for s in segments}
+
+
 def scale_budget(budget: int, segments: list[Segment]) -> int:
     """The word budget, apportioned to the segments actually being written.
 
@@ -770,17 +853,8 @@ def scale_budget(budget: int, segments: list[Segment]) -> int:
     implies, and they only have to be roughly right — they feed a ±20% band,
     not an exact target.
     """
-    weights = {
-        Segment.COLD_OPEN: 6,
-        Segment.WEATHER: 5,
-        Segment.CALENDAR: 18,
-        Segment.INBOX: 22,
-        Segment.WORLD: 40,
-        Segment.FOLLOW_UPS: 5,
-        Segment.SIGN_OFF: 4,
-    }
-    total = sum(weights.values())
-    kept = sum(weights[s] for s in segments if s in weights)
+    total = sum(_SEGMENT_WEIGHTS.values())
+    kept = sum(_SEGMENT_WEIGHTS[s] for s in segments)
     if kept <= 0 or kept >= total:
         return budget
     # Floored, so a briefing of only the structural segments still asks for
@@ -788,23 +862,70 @@ def scale_budget(budget: int, segments: list[Segment]) -> int:
     return max(int(round(budget * kept / total)), 60)
 
 
+def _word_count(turns: Iterable[Turn]) -> int:
+    return sum(len(t.text.split()) for t in turns)
+
+
 def _is_within_word_budget(turns: list[Turn], budget: int) -> bool:
-    words = sum(len(t.text.split()) for t in turns)
     lo, hi = budget * 0.8, budget * 1.2
-    return lo <= words <= hi
+    return lo <= _word_count(turns) <= hi
 
 
-def _is_valid_script(
-    turns: list[Turn], budget: int, expected: list[Segment] | None = None
+def _is_usable_revision(
+    revised: list[Turn],
+    draft: list[Turn],
+    budget: int,
+    expected: list[Segment] | None = None,
 ) -> bool:
-    """A script is usable when it has turns, covers every expected segment in
-    canonical order, and lands within the word budget. Applied identically
-    to the draft and to the revision — the revision gets no special pass."""
-    return (
-        bool(turns)
-        and _has_valid_segment_coverage_and_order(turns, expected)
-        and _is_within_word_budget(turns, budget)
-    )
+    """Every expected segment in order, and no worse on length than the draft.
+
+    The band alone was applied to the revision and never to the draft, so
+    every revision for three weeks was thrown away for being short in favour
+    of a draft that was just as short and had not been measured. A revision
+    outside the band is still an improvement when it keeps the draft's length.
+    """
+    if not revised or not _has_valid_segment_coverage_and_order(revised, expected):
+        return False
+    if _is_within_word_budget(revised, budget):
+        return True
+    # Short of the budget, a tenth is allowed for claims that were cut
+    # because nothing supported them. Over it there is no such excuse.
+    before, after = _word_count(draft), _word_count(revised)
+    if before > budget * 1.2:
+        # Asked to come down. A little too far beats nowhere near.
+        return budget * 0.7 <= after <= before
+    return before * 0.9 <= after <= budget * 1.2
+
+
+# Findings a script may not be given back once an editor has raised them.
+_NEVER_RESTORE = {"UNGROUNDED", "RELAYED_INSTRUCTION", "STALE", "REPEATED"}
+
+
+def _keep_fuller_segments(
+    revised: list[Turn], draft: list[Turn], critique: dict
+) -> list[Turn]:
+    """The revision, with the draft's version of any segment it shrank.
+
+    In the first live run of the rebuilt chain the reviser returned 655 words
+    for a 775-word script, and every fix in it was discarded because of the
+    segments it had cut. A segment the editor called untrue or repeated is
+    never restored: being shorter is what fixing it looks like.
+    """
+    unsafe = {
+        draft[index].segment
+        for issue in critique["issues"]
+        if isinstance(issue, dict)
+        and issue.get("type") in _NEVER_RESTORE
+        and isinstance(index := issue.get("turn_index"), int)
+        and 0 <= index < len(draft)
+    }
+    out: list[Turn] = []
+    for segment in _CANONICAL_SEGMENT_ORDER:
+        old = [t for t in draft if t.segment is segment]
+        new = [t for t in revised if t.segment is segment]
+        shrank = _word_count(new) < _word_count(old) * 0.9
+        out.extend(old if shrank and segment not in unsafe else new)
+    return out
 
 
 # ──────────────────────────────────────────────────────────────
@@ -1038,8 +1159,11 @@ _TURN_LIST_SCHEMA = {
                 "enum": [s.value for s in _CANONICAL_SEGMENT_ORDER],
             },
             "text": {"type": "string"},
+            "starts_story": {"type": "boolean"},
         },
-        "required": ["speaker", "segment", "text"],
+        # `starts_story` is required so the model has to decide it: left
+        # optional it can be forgotten, and the stings go with it.
+        "required": ["speaker", "segment", "text", "starts_story"],
     },
 }
 
@@ -1058,6 +1182,20 @@ _OUTLINE_SCHEMA = {
                     "covers": {"type": "string"},
                     "angle": {"type": "string"},
                     "words": {"type": "integer"},
+                    "stories": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "story": {"type": "string"},
+                                "backstory": {"type": "string"},
+                                "tension": {"type": "string"},
+                                "stakes": {"type": "string"},
+                                "watch": {"type": "string"},
+                            },
+                            "required": ["story"],
+                        },
+                    },
                 },
                 "required": ["segment", "covers", "angle", "words"],
             },
@@ -1081,6 +1219,25 @@ def _turn_list_schema(segments: list[Segment]) -> dict:
     return schema
 
 
+def _segment_definitions(segments: list[Segment], material: dict) -> str:
+    """The wanted segments' definitions, with headlines in the cold open only
+    when a segment that will run has stories to tease, and mail that needs a
+    reply given to exactly one segment."""
+    teased = [s.value for s in segments if material.get(s)]
+    extra = {
+        Segment.INBOX: (
+            INBOX_WITH_FOLLOW_UPS
+            if Segment.FOLLOW_UPS in segments
+            else INBOX_WITHOUT_FOLLOW_UPS
+        )
+    }
+    if teased:
+        extra[Segment.COLD_OPEN] = COLD_OPEN_HEADLINES.format(
+            segments=" and ".join(teased)
+        )
+    return "\n".join(SEGMENT_DEFINITIONS[s.value] + extra.get(s, "") for s in segments)
+
+
 def _outline_schema(segments: list[Segment]) -> dict:
     """`_OUTLINE_SCHEMA`, narrowed the same way."""
     schema = json.loads(json.dumps(_OUTLINE_SCHEMA))
@@ -1090,7 +1247,7 @@ def _outline_schema(segments: list[Segment]) -> dict:
     return schema
 
 
-# The six categories CRITIQUE_PROMPT asks the editor to identify.
+# The categories CRITIQUE_PROMPT asks the editor to identify.
 _CRITIQUE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -1111,6 +1268,8 @@ _CRITIQUE_SCHEMA = {
                             "FILLER",
                             "RELAYED_INSTRUCTION",
                             "STALE",
+                            "SHALLOW",
+                            "REPEATED",
                         ],
                     },
                     "detail": {"type": "string"},
@@ -1351,9 +1510,128 @@ async def _complete_json(
 
 def _turns_to_json(turns: list[Turn]) -> list[dict]:
     return [
-        {"speaker": t.speaker, "segment": t.segment.value, "text": t.text}
+        {
+            "speaker": t.speaker,
+            "segment": t.segment.value,
+            "text": t.text,
+            **({"starts_story": True} if t.starts_story else {}),
+        }
         for t in turns
     ]
+
+
+# A segment under this share of its words is worth one more call. High,
+# because the first live run left a flat world segment at 76% alone.
+_THIN_SHARE = 0.9
+# A rewrite past this is a different fault: the listener chose the length.
+_DEEPENED_CEILING = 1.35
+# The rewrites run together and share this. A draft already exists, so a slow
+# model must not spend the job's twenty minutes here and lose it.
+_DEEPEN_BUDGET_SECONDS = 150.0
+
+
+async def _deepen_thin_segments(
+    *,
+    llm: LLMProvider,
+    turns: list[Turn],
+    outline: dict,
+    source_data: str,
+    plan: dict[Segment, int],
+    worth_deepening: list[Segment],
+    date: str,
+) -> list[Turn]:
+    """Rewrite the segments that came back thin, one call each.
+
+    Asked for a whole briefing, a model writes each part briefly; asked for
+    one segment with the same sources, it uses them. Only segments that have
+    material are passed in, because the alternative to a short segment about
+    nothing is an invented one (rule 3).
+
+    Always returns a usable script. A rewrite is taken only when it covers
+    the segment, keeps two voices and every story, and lands between the
+    draft's length and a little over the target.
+    """
+
+    async def rewrite(segment: Segment) -> list[Turn] | None:
+        current = [t for t in turns if t.segment is segment]
+        actual, target = _word_count(current), plan[segment]
+        if not current or actual >= target * _THIN_SHARE:
+            return None
+        try:
+            async with asyncio.timeout(_DEEPEN_BUDGET_SECONDS):
+                new = await _complete_json(
+                    llm=llm,
+                    prompt=DEEPEN_PROMPT.format(
+                        date=date,
+                        script=json.dumps(_turns_to_json(turns)),
+                        plan=json.dumps(
+                            [
+                                s
+                                for s in outline.get("segments", [])
+                                if s.get("segment") == segment.value
+                            ]
+                        ),
+                        source_data=source_data,
+                        segment=segment.value,
+                        actual=actual,
+                        target=target,
+                    ),
+                    temperature=_DRAFT_TEMPERATURE,
+                    response_schema=_turn_list_schema([segment]),
+                    what=f"deepen {segment.value}",
+                    validate=_parse_draft_turns,
+                )
+        except Exception as exc:
+            # Broad for the reason the critique pass is: the draft is already
+            # a briefing, and nothing here may cost it (rule 7).
+            logger.warning(
+                "deepening %s failed, keeping it as drafted: %s",
+                segment.value,
+                type(exc).__name__,
+            )
+            return None
+        new = [t for t in new if t.segment is segment]
+        words = _word_count(new)
+        stories = sum(t.starts_story for t in new)
+        had = sum(t.starts_story for t in current)
+        if (
+            not actual < words <= target * _DEEPENED_CEILING
+            or len({t.speaker for t in new}) < 2
+            or stories < had
+        ):
+            logger.warning(
+                "deepening %s did not help (%d words of %d, was %d; %d stories, "
+                "was %d); keeping it",
+                segment.value,
+                words,
+                target,
+                actual,
+                stories,
+                had,
+            )
+            return None
+        logger.info(
+            "deepened %s: %d -> %d words (target %d)",
+            segment.value,
+            actual,
+            words,
+            target,
+        )
+        return new
+
+    wanted = [s for s in worth_deepening if s in plan]
+    rewritten = await asyncio.gather(*(rewrite(s) for s in wanted))
+    better = {s: new for s, new in zip(wanted, rewritten, strict=True) if new}
+
+    out: list[Turn] = []
+    placed: set[Segment] = set()
+    for turn in turns:
+        if turn.segment not in better:
+            out.append(turn)
+        elif turn.segment not in placed:
+            placed.add(turn.segment)
+            out.extend(better[turn.segment])
+    return out
 
 
 async def _run_critique_and_revise(
@@ -1410,7 +1688,14 @@ async def _run_critique_and_revise(
         return draft_turns
 
     revise_prompt = REVISE_PROMPT.format(
-        date=date, script=json.dumps(draft_json), critique=json.dumps(critique)
+        date=date,
+        script=json.dumps(draft_json),
+        critique=json.dumps(critique),
+        length_rule=(
+            f"Never shorten the script. It should stay close to {budget} words."
+            if _word_count(draft_turns) <= budget * 1.2
+            else f"The script is too long. Bring it down to about {budget} words."
+        ),
     )
     try:
         # Still inside the try on purpose. JSON mode can return perfectly
@@ -1440,11 +1725,21 @@ async def _run_critique_and_revise(
         logger.warning("revise pass failed, keeping draft: %r", exc)
         return draft_turns
 
-    if not _is_valid_script(revised_turns, budget, segments):
+    # Not for an overlong draft, which was asked to come down.
+    if _word_count(draft_turns) <= budget * 1.2 and not _is_usable_revision(
+        revised_turns, draft_turns, budget, segments
+    ):
+        revised_turns = _keep_fuller_segments(revised_turns, draft_turns, critique)
+
+    if not _is_usable_revision(revised_turns, draft_turns, budget, segments):
         logger.warning(
-            "revision invalid (empty, missing/out-of-order segments, or "
-            "outside word budget) — keeping draft. revised turn count: %d",
+            "revision invalid (missing/out-of-order segments, or further from "
+            "the word budget than the draft) — keeping draft. %d words in %d "
+            "turns, draft %d, budget %d",
+            _word_count(revised_turns),
             len(revised_turns),
+            _word_count(draft_turns),
+            budget,
         )
         return draft_turns
 
@@ -1748,7 +2043,7 @@ async def _generate_script_once(
     judgment_provider: Any = None,
 ) -> tuple[list[Turn], list[SourceRef]]:
     """Script chain: outline -> draft (2 passes, the default), or
-    outline -> draft -> critique -> revise (4 passes) when `passes=4`.
+    outline -> draft -> deepen -> critique -> revise when `passes=4`.
 
     The default stays 2 to preserve the existing behaviour of every current
     caller (app/pipeline/generate.py, and the Phase 1 test suite) byte for
@@ -1798,6 +2093,13 @@ async def _generate_script_once(
     _follow_up_source = (
         follow_up_candidates if follow_up_candidates is not None else emails
     )
+
+    told_in_follow_ups = (
+        _told_in_follow_ups(emails, _follow_up_source, limit=FOLLOW_UP_LIMIT)
+        if Segment.FOLLOW_UPS in segments
+        else []
+    )
+    other_mail = [em for em in emails if em not in told_in_follow_ups]
 
     outline_prompt = OUTLINE_PROMPT.format(
         # Spell the weekday out rather than handing over an ISO timestamp.
@@ -1857,10 +2159,18 @@ async def _generate_script_once(
         newsletter_stories=_fence_untrusted(
             _format_newsletter_stories(newsletter_stories or [])
         ),
-        n_emails=len(emails),
+        n_emails=len(other_mail),
         emails=(
-            _fence_untrusted(_format_emails(emails))
+            _fence_untrusted(_format_emails(other_mail))
             + _inbox_policy(aggregated_email_count)
+            # Without this an inbox of nothing but owed mail reads as empty,
+            # and the hosts say so just before listing who is waiting.
+            + (
+                f"\n\n{len(told_in_follow_ups)} more are told in follow_ups. "
+                "Do not call the inbox empty."
+                if told_in_follow_ups
+                else ""
+            )
         ),
         n_stories=len(stories),
         # Fenced: article bodies are third-party text from feeds anyone can
@@ -1887,12 +2197,18 @@ async def _generate_script_once(
         # written by anyone who can reach the inbox.
         follow_ups=(
             _fence_untrusted(
-                _format_follow_ups(_follow_up_source, limit=FOLLOW_UP_LIMIT)
+                _format_follow_ups(
+                    _follow_up_source,
+                    limit=FOLLOW_UP_LIMIT,
+                    told_here=told_in_follow_ups,
+                )
             )
             + _follow_up_policy(_follow_up_source, limit=FOLLOW_UP_LIMIT)
         ),
         total_words=budget,
-        segment_definitions="\n".join(SEGMENT_DEFINITIONS[s.value] for s in segments),
+        segment_definitions=_segment_definitions(
+            segments, {Segment.INBOX: newsletter_stories, Segment.WORLD: stories}
+        ),
     )
     outline = await _complete_json(
         llm=llm,
@@ -1906,8 +2222,13 @@ async def _generate_script_once(
     # Every pass is told the date, not only the outline (ROADMAP task 57).
     # The draft and critique passes rewrite the cold open, and without it
     # they derived the weekday again: "It's Monday" on a Sunday.
+    plan = word_plan(budget, segments)
     draft_prompt = DRAFT_PROMPT.format(
-        date=spoken_date(date), outline=json.dumps(outline), source_data=source_data
+        date=spoken_date(date),
+        outline=json.dumps(outline),
+        source_data=source_data,
+        total_words=budget,
+        word_plan="\n".join(f"- {s.value}: {n}" for s, n in plan.items()),
     )
     draft_turns = await _complete_json(
         llm=llm,
@@ -1924,6 +2245,22 @@ async def _generate_script_once(
     draft_turns = _drop_disabled(draft_turns, segments)
 
     if passes == 4 and draft_turns:
+        draft_turns = await _deepen_thin_segments(
+            llm=llm,
+            turns=draft_turns,
+            outline=outline,
+            source_data=source_data,
+            plan=plan,
+            worth_deepening=[
+                segment
+                for segment, material in (
+                    (Segment.INBOX, newsletter_stories),
+                    (Segment.WORLD, stories),
+                )
+                if material
+            ],
+            date=spoken_date(date),
+        )
         final_turns = await _run_critique_and_revise(
             llm=llm,
             draft_turns=draft_turns,
@@ -1986,6 +2323,13 @@ async def _generate_script_once(
             len(shipped_relays),
             shipped_relays,
         )
+
+    logger.info(
+        "script: %d words in %d turns against a budget of %d",
+        _word_count(final_turns),
+        len(final_turns),
+        budget,
+    )
 
     source_refs = _build_source_refs(final_turns, emails, events, stories)
 

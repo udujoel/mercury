@@ -41,12 +41,13 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.core.providers import LLMProvider, ResearchProvider
+from app.core.providers import Findings, LLMProvider, ResearchProvider
 from app.core.schemas import (
     BriefingDigest,
     BriefingManifest,
@@ -62,13 +63,17 @@ from app.core.schemas import (
 from app.pipeline.clustering import _as_utc, authority_sorted
 from app.pipeline.prompts import DIGEST_PROMPT, DIGEST_SYSTEM
 from app.pipeline.script_chain import (
-    _STORY_BODY_CHARS,
     JSONParseError,
     _complete_json,
     _fence_untrusted,
 )
 
 log = logging.getLogger(__name__)
+
+# How much of each story's lead article the card prompt sees. Its own number,
+# not the script's: a card is a headline and two sentences for many stories in
+# one call, where the script wants most of the article for a few.
+_CARD_BODY_CHARS = 700
 
 # How many stories get an LLM-written headline and summary.
 #
@@ -264,7 +269,7 @@ def build_enrichment_prompt(stories: list[Story]) -> str:
             f"  headline as published: {item.title}",
             f"  covered by {len(names)} source(s): {', '.join(names)}",
         ]
-        body = item.body[:_STORY_BODY_CHARS].strip()
+        body = item.body[:_CARD_BODY_CHARS].strip()
         if body:
             lines.append(f"  source text: {body}")
         blocks.append("\n".join(lines))
@@ -461,6 +466,8 @@ def _story_id(cluster_id: str) -> str:
 # count alone still lets one hanging request eat the morning.
 RESEARCH_MAX_SUBJECTS = 6
 RESEARCH_BUDGET_SECONDS = 90.0
+# Before the script, on the critical path, so shorter than the desk's.
+BACKGROUND_BUDGET_SECONDS = 40.0
 
 
 async def research_subjects(
@@ -507,6 +514,7 @@ async def research_ranked(
     *,
     max_subjects: int = RESEARCH_MAX_SUBJECTS,
     budget_seconds: float = RESEARCH_BUDGET_SECONDS,
+    ask: Callable[[str], Awaitable[Findings]] | None = None,
 ) -> dict[str, Research]:
     """The engine: research these subjects, most-corroborated first.
 
@@ -533,7 +541,8 @@ async def research_ranked(
     # cancelled as a unit, so five subjects that finished inside the budget
     # are discarded along with the one that hung. Here the budget cancels
     # only what is still running, and whatever landed still ships.
-    tasks = [asyncio.create_task(provider.research(subject)) for subject in chosen]
+    ask = ask or provider.research
+    tasks = [asyncio.create_task(ask(subject)) for subject in chosen]
     _, pending = await asyncio.wait(tasks, timeout=budget_seconds)
     if pending:
         for task in pending:
@@ -577,6 +586,32 @@ async def research_ranked(
         len(found),
     )
     return found
+
+
+async def research_background(
+    stories: list[Story], provider: ResearchProvider | None
+) -> list[Story]:
+    """The world stories, each with the background the hosts will draw on.
+
+    Asked by the headline of an ARTICLE in the cluster, never an email's
+    subject line: rule 5 keeps the inbox out of a search engine. A provider
+    with no `background` answers with its ordinary research.
+    """
+    titles = [
+        next((m.title for m in story.members if m.source_type is SourceType.RSS), "")
+        for story in stories
+    ]
+    found = await research_ranked(
+        {t: 1 for t in titles if t},
+        provider,
+        max_subjects=len(stories),
+        budget_seconds=BACKGROUND_BUDGET_SECONDS,
+        ask=getattr(provider, "background", None),
+    )
+    return [
+        story.model_copy(update={"research": found.get(title)})
+        for story, title in zip(stories, titles, strict=True)
+    ]
 
 
 def attach_research(

@@ -533,7 +533,11 @@ _EXTRACT_SCHEMA: dict = {
 # How much of the newsletter the judgment sees per item. Not the whole
 # issue: `_best_window` finds the passage locally first, so egress stays at
 # the magnitude ADR-014 set rather than growing to the size of an inbox.
-WINDOW_CHARS = 700
+#
+# Twice what it was when a gist was one sentence. A gist of two to four draws
+# on more of the page, and a passage that misses half of it reads as
+# "unsupported", which drops a real story.
+WINDOW_CHARS = 1400
 
 _WORD_RE = re.compile(r"[a-z0-9]{4,}")
 
@@ -558,7 +562,8 @@ def _best_window(body: str, needle: str, *, width: int = WINDOW_CHARS) -> str:
         return body[:width]
     step = max(width // 3, 1)
     best, best_score = body[:width], -1
-    for start in range(0, max(len(body) - width, 0) + 1, step):
+    # The last start is the end of the body, which no whole step may reach.
+    for start in (*range(0, len(body) - width, step), len(body) - width):
         window = body[start : start + width]
         score = len(wanted & set(_WORD_RE.findall(window.lower())))
         if score > best_score:

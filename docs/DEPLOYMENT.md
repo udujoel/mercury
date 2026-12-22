@@ -70,6 +70,10 @@ GitHub repository → Settings → Secrets and variables → Actions:
 | `MERCURY_API_TOKEN` | Same value the iOS client sends |
 | `USER_EMAIL`, `USER_NAME`, `USER_TIMEZONE` | Personal config |
 
+One optional **variable**, on the Variables tab beside the secrets:
+`LLM_MODEL` picks the Gemini model that writes the script. Leave it unset for
+the default in `backend/app/core/config.py`.
+
 The workflow writes the two JSON secrets to files at runtime. They are never
 committed — `.gitignore` covers `credentials/`, `token.json` and `.env`.
 

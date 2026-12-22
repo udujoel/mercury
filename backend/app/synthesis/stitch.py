@@ -1,14 +1,17 @@
 """
 Audio synthesis and stitching.
 
-Three things here are easy to skip and all three are the difference between
-"two voices alternating" and "a conversation":
+Four things here are easy to skip and all four are the difference between
+"two voices alternating" and "a news show":
 
 1. Parallel synthesis. A 60-turn briefing serialised takes minutes.
 2. Inter-turn pacing. Different-speaker gaps must be longer than
    same-speaker gaps. This is what your ear reads as turn-taking.
 3. Loudness normalisation. Different voices synthesise at different levels
    and the jump between them is jarring.
+4. Punctuation. A theme the hosts talk over, a piece of music between
+   chapters, a sting between stories and a beat of silence elsewhere, so the
+   listener can hear the running order without being told it.
 """
 
 from __future__ import annotations
@@ -22,13 +25,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from pydub import AudioSegment
-from pydub.effects import normalize
 from pydub.utils import which
 
 from app.core.providers import TTSProvider, WordTiming
 from app.core.schemas import (
     SEGMENT_LABELS,
     BriefingManifest,
+    Segment,
     SourceRef,
     Turn,
     WordSpan,
@@ -36,7 +39,8 @@ from app.core.schemas import (
 from app.synthesis.music import (
     DUCK_GAIN_DB,
     DUCK_MS,
-    MusicSet,
+    INTERLUDE_TAIL_MS,
+    STING_TAIL_MS,
     load_music_set,
 )
 
@@ -64,7 +68,36 @@ class EmptyBriefingError(RuntimeError):
 # Pacing. Tuned by ear — these numbers matter more than they look.
 GAP_DIFFERENT_SPEAKER_MS = 220
 GAP_SAME_SPEAKER_MS = 80
-TARGET_DBFS = -16.0
+# A quick reply lands quickly. The same gap before "Really?" and before a
+# paragraph is what makes two voices sound like they are reading in turn.
+GAP_QUICK_REPLY_MS = 130
+QUICK_REPLY_WORDS = 6
+# The breath before a new story or a new segment that gets no music.
+GAP_NEW_SUBJECT_MS = 600
+
+# The segments that open with the full interlude. The others are a few lines
+# each, and three seconds of music around a two-line forecast makes the first
+# minute mostly music.
+CHAPTERS = frozenset({Segment.CALENDAR, Segment.INBOX, Segment.WORLD})
+
+# The level each clip is mixed at, and the finished loudness.
+#
+# Two numbers because one was clipping. Speech peaks 16 to 20 dB above its own
+# average, so gaining every clip straight to -16 pushed peaks past full scale
+# and flattened them. Mix with headroom, then let the master bring the whole
+# show up through a compressor and a limiter, to about -16 LUFS, which is where
+# Apple asks podcasts to sit.
+VOICE_DBFS = -20.0
+PEAK_DBFS = -1.0
+MASTER_FILTER = (
+    "highpass=f=60,"
+    "acompressor=threshold=-22dB:ratio=2.2:attack=12:release=180:makeup=2,"
+    "alimiter=limit=0.84:attack=5:release=60:level=false"
+)
+
+# The hosts sit slightly apart, as they would across a table. Slight, because
+# people listen with one earbud in.
+PAN = {"A": -0.14, "B": 0.14}
 MAX_CONCURRENT_TTS = 8
 
 # pydub's mp4/aac export shells out to ffmpeg. Machines without it (this one,
@@ -129,25 +162,26 @@ async def synthesize_briefing(
 
     combined = AudioSegment.silent(duration=0)
     cursor_ms = 0
-    # Where the voice starts, so the duck knows what it is ducking under.
-    intro_ms = 0
+    # Music still playing when a voice comes in over it: (position, clip).
+    # Laid in after the loop with `overlay`, which changes no length, so the
+    # cursor stays the only thing that decides an offset (ADR-006).
+    beds: list[tuple[int, AudioSegment]] = []
 
-    # The intro goes in FIRST, and `cursor_ms` moves with it.
-    #
-    # This is the whole trick, and the failure ADR-006 named. Every turn's
-    # `start_ms` is an offset into the finished file, so prepending eight
-    # seconds of music moves every turn, every chapter boundary, every
-    # word timing and every story deep-link by eight seconds. Doing it here
-    # — before the loop, on the same cursor the loop advances — means all
-    # of them move for free.
-    #
-    # The alternative, adding the intro after the loop and correcting the
-    # numbers, is a second place doing the arithmetic. That is how the
-    # words end up lighting up eight seconds ahead of the voice.
+    def play(piece: AudioSegment, tail_ms: int) -> None:
+        """Play `piece`, letting its last `tail_ms` run on under the voice."""
+        nonlocal combined, cursor_ms
+        tail_ms = min(tail_ms, len(piece))
+        clear = len(piece) - tail_ms
+        combined += piece[:clear]
+        cursor_ms += clear
+        beds.append((cursor_ms, _duck(piece[clear:])))
+
+    # The intro goes in FIRST, on the same cursor the loop advances, so every
+    # turn, chapter, word timing and story deep-link moves with it for free.
+    # Adding it afterwards and correcting the numbers would be a second place
+    # doing the arithmetic, which is how words light up ahead of the voice.
     if music and music.intro is not None:
-        combined += music.intro
-        cursor_ms += len(music.intro)
-        intro_ms = len(music.intro)
+        play(music.intro, DUCK_MS)
 
     # Only turns that actually made it into the audio belong in the manifest.
     # A skipped turn keeps start_ms/end_ms as None, and the manifest's whole
@@ -174,31 +208,22 @@ async def synthesize_briefing(
         clip, word_timings = synthesized
         # Loudness normalisation is gain only; it does not change duration,
         # so the timings stay valid across it.
-        clip = _normalize_loudness(clip)
+        clip = _normalize_loudness(clip).set_channels(2).pan(PAN[turn.speaker])
 
-        # An interlude at each segment boundary, on the same cursor.
-        #
-        # Not before the first turn: the intro has just played, and a
-        # transition sting immediately after it says "we are moving on"
-        # before anything has been said.
-        if (
-            music
-            and music.interlude is not None
-            and rendered
-            and turn.segment is not rendered[-1].segment
-        ):
-            combined += music.interlude
-            cursor_ms += len(music.interlude)
-
-        if idx > 0:
-            prev = turns[idx - 1]
-            gap = (
-                GAP_SAME_SPEAKER_MS
-                if prev.speaker == turn.speaker
-                else GAP_DIFFERENT_SPEAKER_MS
-            )
+        if rendered:
+            prev = rendered[-1]
+            new_segment = turn.segment is not prev.segment
+            if music and new_segment and turn.segment in CHAPTERS:
+                piece, tail_ms = music.interlude, INTERLUDE_TAIL_MS
+            elif music and turn.starts_story and not new_segment:
+                piece, tail_ms = music.sting, STING_TAIL_MS
+            else:
+                piece, tail_ms = None, 0
+            gap = _gap_before(turn, prev)
             combined += AudioSegment.silent(duration=gap)
             cursor_ms += gap
+            if piece is not None:
+                play(piece, tail_ms)
 
         turn.start_ms = cursor_ms
         turn.end_ms = cursor_ms + len(clip)
@@ -232,28 +257,16 @@ async def synthesize_briefing(
             "for the rest of the day."
         )
 
-    # The bed ducked under the voice at each end, before the outro is
-    # appended and after every `end_ms` is fixed.
-    #
-    # `overlay` and not append or crossfade, which is the entire point: it
-    # mixes into audio that already exists, so `len(combined)` does not
-    # change and not one timing in the manifest moves. Appending a tail
-    # would push every following turn later; a crossfade would pull them
-    # earlier. ADR-006's rule is that offsets are computed in one place, and
-    # this is how a mixing change respects it.
-    outro_played_ms = 0
-    if music is not None:
-        combined, outro_played_ms = _duck(combined, music, intro_ms=intro_ms)
+    for position, bed in beds:
+        combined = combined.overlay(bed, position=position)
 
-    # The outro, after every turn and after the last `end_ms` is fixed. It
-    # carries no timings of its own, so nothing needs to move for it — but
-    # it must be added before the export, which is why it is here rather
-    # than anywhere more obvious.
+    # The outro's opening comes in under the sign-off and the rest follows it.
+    # It carries no timings, so nothing has to move for it.
     if music and music.outro is not None:
-        # From where the ducked pre-roll left off. Appending the whole outro
-        # would replay the seconds already heard under the sign-off, at full
-        # level — a restart, not a continuation.
-        combined += music.outro[outro_played_ms:]
+        under = min(DUCK_MS, len(music.outro), len(combined))
+        rising = music.outro[:under].apply_gain(DUCK_GAIN_DB).fade_in(under)
+        combined = combined.overlay(rising, position=len(combined) - under)
+        combined += music.outro[under:]
 
     audio_bytes, audio_format = _export(combined)
 
@@ -345,53 +358,22 @@ def _exported_duration_ms(
         return len(fallback)
 
 
-def _duck(
-    combined: AudioSegment, music: MusicSet, *, intro_ms: int
-) -> tuple[AudioSegment, int]:
-    """Let the bed run quietly under the first and last turns.
+def _duck(tail: AudioSegment) -> AudioSegment:
+    """The end of a piece, dropped under a voice and faded away."""
+    if not len(tail):
+        return tail
+    return tail.apply_gain(DUCK_GAIN_DB).fade_out(len(tail) // 2)
 
-    The roadmap asked for the music to recede under the voice rather than
-    stop dead. Both obvious implementations move every timing in the
-    manifest — a crossfade shortens the file, appending a tail lengthens it
-    — so this OVERLAYS instead: the tail is mixed into audio that already
-    exists, `len(combined)` is unchanged, and ADR-006's rule that offsets
-    are computed in exactly one place is untouched.
 
-    Returns the mixed audio and HOW MUCH OF THE OUTRO has already been
-    heard, because the caller appends the rest. Getting that second value
-    back is not tidiness: the outro's opening is played quietly under the
-    sign-off, and appending the whole outro afterwards restarts that same
-    opening at full level — the bed stutters, which is more obviously wrong
-    than the hard cut this replaced.
-
-    Silently does nothing when there is no room. A briefing shorter than the
-    duck is not a briefing anyone is listening to the end of, and a mixing
-    nicety must never be able to cost the morning (CLAUDE.md rule 7).
-    """
-    duration = len(combined)
-    if duration <= 0:
-        return combined, 0
-    outro_played_ms = 0
-
-    if music.intro is not None and intro_ms > 0:
-        # The last DUCK_MS of the intro, faded out and laid under the voice
-        # that follows it — so the bed thins away under the greeting rather
-        # than stopping the instant a host speaks.
-        window = min(DUCK_MS, len(music.intro), duration - intro_ms)
-        if window > 0:
-            tail = music.intro[-window:].apply_gain(DUCK_GAIN_DB).fade_out(window)
-            combined = combined.overlay(tail, position=intro_ms)
-
-    if music.outro is not None:
-        # The head of the outro, faded in under the sign-off, so the close
-        # arrives with the voice rather than after it.
-        window = min(DUCK_MS, len(music.outro), duration)
-        if window > 0:
-            head = music.outro[:window].apply_gain(DUCK_GAIN_DB).fade_in(window)
-            combined = combined.overlay(head, position=duration - window)
-            outro_played_ms = window
-
-    return combined, outro_played_ms
+def _gap_before(turn: Turn, prev: Turn) -> int:
+    """The silence between two turns, from what a listener would expect."""
+    if turn.segment is not prev.segment or turn.starts_story:
+        return GAP_NEW_SUBJECT_MS
+    if turn.speaker == prev.speaker:
+        return GAP_SAME_SPEAKER_MS
+    if len(turn.text.split()) <= QUICK_REPLY_WORDS:
+        return GAP_QUICK_REPLY_MS
+    return GAP_DIFFERENT_SPEAKER_MS
 
 
 def _export(combined: AudioSegment) -> tuple[bytes, str]:
@@ -414,8 +396,10 @@ def _export(combined: AudioSegment) -> tuple[bytes, str]:
                     str(tmp_path),
                     format="ipod",
                     codec="aac",
-                    bitrate="64k",
-                    parameters=["-ac", "1"],
+                    # Stereo now that there is something in it: about 5 MB for
+                    # seven minutes.
+                    bitrate="96k",
+                    parameters=["-af", MASTER_FILTER],
                 )
                 data = tmp_path.read_bytes()
             finally:
@@ -492,8 +476,10 @@ def _sniff_format(raw: bytes) -> str | None:
 
 
 def _normalize_loudness(clip: AudioSegment) -> AudioSegment:
-    clip = normalize(clip)
-    return clip.apply_gain(TARGET_DBFS - clip.dBFS)
+    """Every turn at the same average level, with its peaks intact."""
+    if clip.dBFS == float("-inf"):
+        return clip
+    return clip.apply_gain(min(VOICE_DBFS - clip.dBFS, PEAK_DBFS - clip.max_dBFS))
 
 
 def _segment_offsets(turns: list[Turn]) -> list[dict]:

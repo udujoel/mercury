@@ -91,7 +91,8 @@ Phase 0 gate: **met**. Google Cloud TTS Neural2 passed the ten second test —
 "good, but can be better", which is a pass, not an endorsement. ElevenLabs
 was adopted afterwards (ADR-006). As of 2026-10-11 its free quota answers 401
 on every run, so every briefing fails over to Google and the phone says so;
-whether to pay for it is the owner's call (ROADMAP task 56).
+whether to pay for it is the owner's call (ROADMAP task 56). Google's voices are
+now Chirp 3: HD, with Neural2 behind them.
 
 Phase 1 gate: **met**. A real briefing from real Gmail and Calendar generates
 in 71 seconds, inside the PRD's 90-second budget.
