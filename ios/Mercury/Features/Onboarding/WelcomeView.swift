@@ -16,6 +16,8 @@ import SwiftUI
 ///
 /// So: what it is, then what it touches, then the permission, then the time.
 struct WelcomeView: View {
+    @Environment(\.dayTheme) private var theme
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -59,20 +61,18 @@ struct WelcomeView: View {
         }
     }
 
-    /// The app's name over a 2pt rule in the day's accent, the device the icon
-    /// is drawn from.
+    /// The sun coming up on a card in today's colour: the app's one picture,
+    /// and what Home will look like in a minute.
     private var masthead: some View {
-        VStack(alignment: .leading, spacing: MercurySpace.snug) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("Mercury")
-                .font(MercuryType.eyebrow)
-                .textCase(.uppercase)
-                .tracking(0.6)
-                .foregroundStyle(MercuryColor.inkFaint.color)
-
-            Rectangle()
-                .fill(MercuryColor.accent.color)
-                .frame(height: 2)
+                .font(MercuryType.greeting)
+            Sunrise(theme: theme, phase: .playing)
+            Capsule().frame(height: ChapterProgress.height)
         }
+        .foregroundStyle(theme.ink.color)
+        .padding(MercurySpace.generous)
+        .dayCard(theme)
     }
 }
 
@@ -174,17 +174,19 @@ struct DataPromiseView: View {
 /// The one button style onboarding uses, so four screens cannot drift into
 /// four slightly different buttons.
 struct OnboardingButtonLabel: View {
+    @Environment(\.dayTheme) private var theme
+
     let title: String
 
     init(_ title: String) { self.title = title }
 
     var body: some View {
         Text(title)
-            .font(MercuryType.cardTitle)
-            .foregroundStyle(MercuryColor.inkOnAccent.color)
+            .font(MercuryType.rowTitle)
+            .foregroundStyle(theme.ink.color)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 50)
-            .background(MercuryColor.accent.color, in: Capsule())
+            .frame(minHeight: 52)
+            .background(theme.ground.color, in: Capsule())
     }
 }
 

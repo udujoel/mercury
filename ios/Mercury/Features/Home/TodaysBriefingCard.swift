@@ -2,18 +2,17 @@ import SwiftUI
 
 /// The one primary action on Home.
 ///
-/// It replaces `BriefingCard`, which was the front card of the fanned deck
-/// and carried the greeting, a blurred ambient wash and an animating waveform
-/// pill. The greeting is now the page's own headline, the wash went with the
-/// dark register, and this is left doing one job: a big, obvious, single tap
-/// to the thing you opened the app for.
+/// One card in the day's colour, and all of it is the play button. The sun on
+/// it is the state: half risen when there is something to play, up and moving
+/// with the hosts' voices while it plays, bobbing below the horizon while it
+/// is being fetched. The horizon is the briefing itself, drawn as one bar per
+/// chapter.
 ///
-/// It also absorbs the loading and error states, which used to float over the
-/// deck as an `ultraThinMaterial` spinner and a red debug dump pinned to the
-/// bottom of the screen. Putting them here means the state of the briefing is
-/// shown by the control that fetches it, rather than somewhere else on the
-/// page.
+/// Loading and failing are shown here as well, by the control that fetches,
+/// rather than somewhere else on the page.
 struct TodaysBriefingCard: View {
+    @Environment(\.dayTheme) private var theme
+    @Environment(\.mercuryMotion) private var motion
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// "Today's briefing", usually — but Home passes the actual day when
@@ -24,12 +23,13 @@ struct TodaysBriefingCard: View {
     let state: LoadState
     let summary: String?
     let isPlaying: Bool
+    /// Heard to the end, and not started again since.
+    var isFinished: Bool = false
     /// A rebuild landed and has not been looked at yet.
     ///
-    /// Drawn as a ring in the day's accent plus a line naming what changed,
-    /// rather than a dot or a badge. A badge says "something"; the point of
-    /// the rebuild is that THIS briefing is not the one you already heard,
-    /// and the card itself is the thing that changed.
+    /// A badge and a line naming what changed. A badge alone says
+    /// "something"; the point of the rebuild is that THIS briefing is not the
+    /// one you already heard.
     var isFresh: Bool = false
     /// What this briefing was made without, as a sentence — see
     /// `BriefingHealth`. Nil on a healthy morning, which is most of them.
@@ -38,34 +38,27 @@ struct TodaysBriefingCard: View {
     /// is a manifest, and then nothing is drawn.
     var chapters: [BriefingChapters.Chapter] = []
     var positionMs: () -> Int = { 0 }
+    /// How loud the hosts are this instant, 0 to 1.
+    var level: () -> Double = { 0 }
     let onPlay: () -> Void
     let onRetry: () -> Void
 
     var body: some View {
         Group {
             if case .failed(let message) = state {
-                failure(HomeErrorPresentation.present(message))
+                let error = HomeErrorPresentation.present(message)
+                LowSunCard(title: error.headline, message: error.detail,
+                           phase: .low, titleFont: MercuryType.headline,
+                           messageLimit: 3, onRetry: onRetry)
             } else {
                 action
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(MercurySpace.gutter)
-        // Tinted, because it is what the page is for, and with the same seed
-        // as the player's page so opening it keeps the colour. The wash is
-        // always there; the ring below is what says "this one is new".
-        .mercuryCard(.raised, tintSeed: "briefing")
-        .overlay {
-            if isFresh {
-                RoundedRectangle(cornerRadius: MercuryColor.cardCornerRadius,
-                                 style: .continuous)
-                    .strokeBorder(MercuryColor.accent.color, lineWidth: 2)
-            }
-        }
-        .animation(.easeOut(duration: 0.35), value: isFresh)
+        .animation(motion.resolve(MercuryMotion.present), value: isFresh)
         .accessibilityElement(children: .contain)
-        // VoiceOver gets the fact in words. A ring is invisible to it, and
-        // "your briefing was rebuilt" is the whole message.
+        // VoiceOver gets the fact in words: "your briefing was rebuilt" is
+        // the whole message.
         .accessibilityHint(isFresh ? "Rebuilt since you last listened" : "")
     }
 
@@ -73,53 +66,85 @@ struct TodaysBriefingCard: View {
 
     private var action: some View {
         Button(action: onPlay) {
-            VStack(alignment: .leading, spacing: MercurySpace.comfortable) {
-                layout {
-                    glyph
-                    VStack(alignment: .leading, spacing: MercurySpace.tight) {
-                        Text(title)
-                            .font(MercuryType.headline)
-                            .foregroundStyle(MercuryColor.ink.color)
-                            .multilineTextAlignment(.leading)
-                        Text(subtitle)
-                            .font(MercuryType.figureCaption)
-                            .foregroundStyle(MercuryColor.inkMuted.color)
-                        if isFresh {
-                            Text("Rebuilt from your latest mail")
-                                .font(MercuryType.figureCaption)
-                                .foregroundStyle(MercuryColor.accent.color)
-                        }
-                        // Muted ink, not the accent and not red. The briefing
-                        // shipped and is worth playing (rule 7); this says what
-                        // it lacks so nobody waits for a segment that is not
-                        // coming, and it is quieter than the play button by
-                        // design.
-                        if let notice, !isLoading {
-                            Label(notice, systemImage: "info.circle")
-                                .font(MercuryType.figureCaption)
-                                .foregroundStyle(MercuryColor.inkMuted.color)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.top, MercurySpace.hair)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                if !chapters.isEmpty {
-                    ChapterProgress(chapters: chapters, positionMs: positionMs)
-                }
+            VStack(alignment: .leading, spacing: 0) {
+                words
+                Sunrise(theme: theme, phase: phase, symbol: symbol, level: level)
+                    .padding(.top, MercurySpace.snug)
+                horizon
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .padding(MercurySpace.generous)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Full-strength ink throughout. These grounds are bright, and
+            // dimmed text on them is the first thing to fail contrast.
+            .foregroundStyle(theme.ink.color)
+            .dayCard(theme)
         }
         .buttonStyle(.mercuryPress)
+        .animation(motion.resolve(MercuryMotion.reposition), value: theme)
         .disabled(isLoading)
-        .accessibilityLabel(isPlaying ? "\(title), playing" : "Play \(title.lowercased())")
+        .accessibilityLabel(isPlaying ? "\(title), playing" : "Play \(title.hasPrefix("Today") ? title.lowercased() : title)")
         .accessibilityValue(isLoading ? subtitle
                             : [subtitle, notice].compactMap { $0 }.joined(separator: ". "))
     }
 
+    private var words: some View {
+        VStack(alignment: .leading, spacing: MercurySpace.tight) {
+            let heading = BriefingDigest.heading(for: title)
+            Text(heading)
+                .font(MercuryType.greeting)
+                .multilineTextAlignment(.leading)
+                // One word shrinks rather than breaks in the middle.
+                .lineLimit(heading.contains(" ") ? 3 : 1)
+                .minimumScaleFactor(0.5)
+            // Stacked at the sizes where a badge leaves the line no width.
+            let line = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: MercurySpace.snug))
+                : AnyLayout(HStackLayout(spacing: MercurySpace.snug))
+            line {
+                // The bobbing sun says this, except to someone who has asked
+                // for nothing to bob.
+                if isLoading, motion.reduceMotion {
+                    ProgressView().tint(theme.ink.color)
+                }
+                if isFresh, !isLoading, !isFinished {
+                    Text("New")
+                        .font(MercuryType.chapterTab)
+                        .foregroundStyle(theme.glyph.color)
+                        .padding(.horizontal, MercurySpace.snug + 2)
+                        .padding(.vertical, MercurySpace.hair)
+                        .background(theme.sun.color, in: Capsule())
+                        .fixedSize()
+                }
+                Text(subtitle)
+                    .font(MercuryType.chapterTab)
+                    .multilineTextAlignment(.leading)
+            }
+            // The briefing shipped and is worth playing (rule 7); this says
+            // what it lacks so nobody waits for a segment that is not coming.
+            if let notice, !isLoading {
+                Label(notice, systemImage: "info.circle")
+                    .font(MercuryType.figureCaption)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, MercurySpace.tight)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var horizon: some View {
+        if chapters.isEmpty {
+            Capsule().frame(height: ChapterProgress.height)
+        } else {
+            ChapterProgress(chapters: chapters, positionMs: positionMs, ink: theme.ink.color)
+        }
+    }
+
     private var subtitle: String {
         if isLoading { return "Getting today's briefing…" }
+        if isFinished { return "All caught up. Tap to play it again" }
+        if isFresh { return "Rebuilt from your latest mail" }
         // No summary means no manifest yet — the honest line is an
         // invitation, not an invented runtime.
         return summary ?? "Tap to play"
@@ -127,70 +152,14 @@ struct TodaysBriefingCard: View {
 
     private var isLoading: Bool { state == .loading }
 
-    @ViewBuilder
-    private var glyph: some View {
-        ZStack {
-            // The same filled disc as the player's own play button, so the
-            // two read as one control. `inkOnAccent` over the accent is
-            // measured in `ContrastTests`.
-            Circle().fill(MercuryColor.accent.color)
-            if isLoading {
-                ProgressView()
-                    .tint(MercuryColor.inkOnAccent.color)
-            } else {
-                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(MercuryColor.inkOnAccent.color)
-            }
-        }
-        .frame(width: 56, height: 56)
-        .accessibilityHidden(true)
+    private var phase: Sunrise.Phase {
+        isLoading ? .waiting : (isPlaying ? .playing : .resting)
     }
 
-    // MARK: - Failure
-
-    private func failure(_ presentation: HomeErrorPresentation) -> some View {
-        VStack(alignment: .leading, spacing: MercurySpace.base) {
-            Text(presentation.headline)
-                .font(MercuryType.cardBody)
-                .foregroundStyle(MercuryColor.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if let detail = presentation.detail {
-                Text(detail)
-                    .font(MercuryType.caption)
-                    .foregroundStyle(MercuryColor.inkFaint.color)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Button(action: onRetry) {
-                Text("Try again")
-                    .font(MercuryType.chapterTab)
-                    .foregroundStyle(MercuryColor.accent.color)
-                    .frame(minHeight: 44)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Try again")
-            .accessibilityHint("Fetches today's briefing again")
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-    }
-
-    // MARK: - Layout
-
-    /// The glyph sits beside the text until the type gets large enough that
-    /// doing so leaves the text two words wide.
-    @ViewBuilder
-    private func layout<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: MercurySpace.snug) { content() }
-        } else {
-            HStack(spacing: MercurySpace.comfortable) { content() }
-        }
+    private var symbol: String? {
+        if isLoading { return nil }
+        if isPlaying { return "pause.fill" }
+        return isFinished ? "arrow.counterclockwise" : "play.fill"
     }
 }
 
@@ -249,7 +218,10 @@ struct ChapterProgress: View {
     /// Called in `body`, so playback ticks redraw this and nothing above it.
     let positionMs: () -> Int
 
-    private static let gap: CGFloat = 3
+    let ink: Color
+
+    static let height: CGFloat = 8
+    private static let gap: CGFloat = 4
 
     var body: some View {
         let position = positionMs()
@@ -260,9 +232,9 @@ struct ChapterProgress: View {
                 ForEach(Array(chapters.enumerated()), id: \.element.id) { index, chapter in
                     let width = index < widths.count ? widths[index] : 0
                     ZStack(alignment: .leading) {
-                        Rectangle().fill(MercuryColor.inkFaint.color.opacity(0.28))
+                        Rectangle().fill(ink.opacity(0.3))
                         Rectangle()
-                            .fill(MercuryColor.accent.color)
+                            .fill(ink)
                             .frame(width: width * chapter.fill(atMs: position))
                     }
                     .frame(width: width)
@@ -270,7 +242,7 @@ struct ChapterProgress: View {
                 }
             }
         }
-        .frame(height: 5)
+        .frame(height: Self.height)
         .accessibilityHidden(true)
     }
 }

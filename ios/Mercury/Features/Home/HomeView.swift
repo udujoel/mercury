@@ -11,11 +11,19 @@ import SwiftUI
 /// for why that is a deletion and not a sizing fix.
 ///
 /// The replacement is a page: a greeting, one primary action, and the
-/// morning in titled sections. The day's accent is kept for what you can act
-/// on or have selected (the play button, the chosen day); the rest is ink.
+/// morning in titled sections. Since ADR-012's second amendment that action
+/// is a large card in the day's own colour with a sun on it, and everything
+/// round it is kept plain so the card stays the only loud thing on the page.
 struct HomeView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.mercuryMotion) private var motion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
+    @Namespace private var transition
+
+    /// Counts endings, so the burst is set off by a briefing finishing and
+    /// not by the flag going back down when it is played again.
+    @State private var finishes = 0
     @State private var showPlayer = false
     @State private var selectedStory: DigestStory?
     @State private var showArchive = false
@@ -101,6 +109,8 @@ struct HomeView: View {
                              generatedAt: appState.manifest?.generatedAt)
     }
 
+    private var theme: DayTheme { .theme(briefingId: appState.manifest?.briefingId) }
+
     private var savedPositionMs: Int {
         guard let savedPosition, savedPosition.briefingId == appState.manifest?.briefingId
         else { return 0 }
@@ -125,19 +135,6 @@ struct HomeView: View {
                         GreetingHeader(date: context.date)
                     }
 
-                    // Task 19, asked for twice. The archive has held this
-                    // since task 10; it lived behind a button at the BOTTOM
-                    // of the page labelled "Earlier briefings", which is a
-                    // place people reach by deciding to look for something.
-                    if !calendarDays.isEmpty {
-                        CalendarStripView(
-                            days: calendarDays,
-                            selectedDay: appState.manifest
-                                .map { BriefingID.day(of: $0.briefingId) },
-                            onSelect: openDay)
-                            .padding(.top, MercurySpace.comfortable)
-                    }
-
                     // The waiting room REPLACES the card, rather than
                     // sitting under it. Two boxes both explaining that
                     // nothing is ready is one box too many, and the card's
@@ -146,7 +143,7 @@ struct HomeView: View {
                     if isWaiting {
                         WaitingRoomCard(
                             onRetry: { Task { await appState.playBriefing() } })
-                            .padding(.top, MercurySpace.comfortable)
+                            .padding(.top, MercurySpace.gutter)
                     } else {
                     TodaysBriefingCard(
                         title: briefingTitle,
@@ -157,10 +154,12 @@ struct HomeView: View {
                         isPlaying: AppState.cardShowsPlaying(
                             isPlaying: appState.playback.isPlaying,
                             isCurrent: appState.isPlaybackCurrent),
-                        // Drawn in the day's accent until it has been
-                        // looked at. The rebuild's whole point is that the
-                        // briefing changed, so arriving silently would be
-                        // the same as not rebuilding.
+                        isFinished: appState.isPlaybackCurrent
+                            && appState.playback.hasFinished,
+                        // Badged until it has been looked at. The rebuild's
+                        // whole point is that the briefing changed, so
+                        // arriving silently would be the same as not
+                        // rebuilding.
                         isFresh: appState.hasUnseenRebuild,
                         // Task 33. Read off the manifest ON SCREEN, so a
                         // restored or browsed morning says what IT lacked.
@@ -174,6 +173,7 @@ struct HomeView: View {
                             appState.isPlaybackCurrent ? appState.playback.positionMs
                                                        : savedPositionMs
                         },
+                        level: { [voice = appState.playback.voice] in voice.level },
                         onPlay: play,
                         // NOT `play`. Retry follows a failed fetch, and
                         // `togglePlayback` would pause or resume whatever
@@ -182,11 +182,61 @@ struct HomeView: View {
                         // says it does.
                         onRetry: { Task { await appState.playBriefing() } }
                     )
-                    .padding(.top, MercurySpace.comfortable)
+                    .overlay(alignment: .bottom) {
+                        // From the sun's own horizon.
+                        Confetti(theme: theme, trigger: finishes)
+                            .padding(.bottom, MercurySpace.section)
+                    }
+                    .modifier(PlayerZoomSource(namespace: transition))
+                    .padding(.top, MercurySpace.gutter)
                     }
 
-                    // The desk: the stories themselves. Above the rows
-                    // below, which summarise the same morning by segment.
+                    // Under the card rather than at the foot of the page,
+                    // which is where the answer to a button in the top corner
+                    // used to appear.
+                    if let regenerateNote {
+                        Text(regenerateNote)
+                            .font(MercuryType.figureCaption)
+                            .foregroundStyle(MercuryColor.inkMuted.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, MercurySpace.base)
+                    }
+
+                    // Task 19, asked for twice. The archive has held this
+                    // since task 10; it lived behind a button at the BOTTOM
+                    // of the page labelled "Earlier briefings", which is a
+                    // place people reach by deciding to look for something.
+                    if !calendarDays.isEmpty {
+                        CalendarStripView(
+                            days: calendarDays,
+                            selectedDay: appState.manifest
+                                .map { BriefingID.day(of: $0.briefingId) },
+                            onSelect: openDay)
+                            .padding(.top, MercurySpace.generous)
+                    }
+
+                    if !rows.isEmpty {
+                        // Disabled mid-load: a second tap would call
+                        // `play(fromMs:)` while `playBriefing` is still in
+                        // flight, and the guard inside it would return
+                        // having silently dropped the chapter the user asked
+                        // for.
+                        Group {
+                            // A tile is a fixed width, and one word of
+                            // accessibility type is wider than it.
+                            if typeSize.isAccessibilitySize {
+                                BriefingRows(rows: rows, onSelect: open(at:))
+                            } else {
+                                ChapterTiles(rows: rows, onSelect: open(at:))
+                            }
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel("In \(briefingSentenceTitle)")
+                        .disabled(appState.loadState == .loading)
+                        .padding(.top, MercurySpace.generous)
+                    }
+
+                    // The desk: the stories themselves.
                     // `deskStories` rather than the digest directly: the
                     // cards must belong to the briefing on screen, or their
                     // turn offsets address a manifest that is not loaded.
@@ -232,29 +282,6 @@ struct HomeView: View {
                             summary: NewsletterDesk.summary(
                                 for: appState.digest?.newsletters ?? []),
                             onOpen: openStory(id:))
-                    }
-
-                    if !rows.isEmpty {
-                        SectionHeader("In \(briefingSentenceTitle)")
-                            .padding(.top, MercurySpace.section)
-                            .padding(.bottom, MercurySpace.snug)
-
-                        // Disabled mid-load: a second tap would call
-                        // `play(fromMs:)` while `playBriefing` is still in
-                        // flight, and the guard inside it would return
-                        // having silently dropped the chapter the user asked
-                        // for.
-                        BriefingRows(rows: rows, onSelect: open(at:))
-                            .disabled(appState.loadState == .loading)
-                    }
-
-
-                    if let regenerateNote {
-                        Text(regenerateNote)
-                            .font(MercuryType.figureCaption)
-                            .foregroundStyle(MercuryColor.inkFaint.color)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, MercurySpace.tight)
                     }
 
                     Button { showArchive = true } label: {
@@ -306,6 +333,8 @@ struct HomeView: View {
             }
             .navigationDestination(isPresented: $showPlayer) {
                 PlayerView()
+                    .modifier(PlayerZoom(namespace: transition,
+                                         isActive: !motion.reduceMotion && !isWaiting))
             }
             // Beside the gear rather than at the foot of the page.
             //
@@ -323,7 +352,8 @@ struct HomeView: View {
                 settings: settingsButton
             ))
             .navigationDestination(isPresented: $showSettings) {
-                SettingsView()
+                // Its switches keep their own colour; see `BarTint`.
+                SettingsView().tint(nil as Color?)
             }
             .navigationDestination(isPresented: $showArchive) {
                 ArchiveView(
@@ -397,9 +427,17 @@ struct HomeView: View {
             // place — `PlaybackCoordinator.finish()` — and means the audio
             // reached its end.
             .onChange(of: appState.playback.hasFinished) { _, finished in
-                if finished { showPlayer = false }
+                if finished {
+                    showPlayer = false
+                    // Not from another day's card, if one is being browsed.
+                    if appState.isPlaybackCurrent { finishes += 1 }
+                }
             }
+            .sensoryFeedback(.impact(weight: .medium), trigger: appState.playback.isPlaying)
+            .sensoryFeedback(.success, trigger: finishes)
         }
+        .environment(\.dayTheme, theme)
+        .modifier(BarTint())
     }
 
     /// Set like the player's own title, so the two bars match.
@@ -610,7 +648,7 @@ struct GreetingHeader: View {
                 .font(MercuryType.greeting)
                 .foregroundStyle(MercuryColor.ink.color)
             Text(date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                .font(MercuryType.cardBody)
+                .font(MercuryType.chapterTab)
                 .foregroundStyle(MercuryColor.inkMuted.color)
         }
         .accessibilityElement(children: .combine)
@@ -650,7 +688,112 @@ struct SectionLabel: View {
     }
 }
 
-// MARK: - The rows
+// MARK: - The parts of the briefing
+
+/// The briefing's parts as tiles you flick through. Tap one to hear it.
+struct ChapterTiles: View {
+    @Environment(\.dayTheme) private var theme
+    @Environment(\.isEnabled) private var isEnabled
+
+    let rows: [BriefingDigest.Row]
+    let onSelect: (BriefingDigest.Row) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: MercurySpace.base) {
+                ForEach(rows) { row in
+                    Button { onSelect(row) } label: { tile(row) }
+                        .buttonStyle(.mercuryPress)
+                        .disabled(!row.isInBriefing)
+                        .accessibilityLabel("\(row.label), \(row.detail)")
+                        .accessibilityHint(row.isInBriefing
+                                           ? "Plays this part of the briefing" : "")
+                }
+            }
+            // So every tile takes the height of the tallest.
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, MercurySpace.tight)
+        }
+        // While a briefing loads. The press style does not dim by itself.
+        .opacity(isEnabled ? 1 : 0.4)
+        .contentMargins(.horizontal, MercurySpace.gutter, for: .scrollContent)
+        .scrollClipDisabled()
+        // Out to the screen's edges, so a cut-off tile says there are more.
+        .padding(.horizontal, -MercurySpace.gutter)
+    }
+
+    private func tile(_ row: BriefingDigest.Row) -> some View {
+        VStack(alignment: .leading, spacing: MercurySpace.hair) {
+            Image(systemName: BriefingRowView.symbol(for: row.id))
+                .symbolVariant(.fill)
+                .font(.headline)
+                .foregroundStyle(row.isInBriefing ? theme.ink.color
+                                                  : MercuryColor.inkMuted.color)
+                .frame(width: 44, height: 44)
+                .background(row.isInBriefing ? theme.ground.color
+                                             : MercuryColor.hairline.color, in: Circle())
+                .padding(.bottom, MercurySpace.snug)
+            Text(row.label)
+                .font(MercuryType.rowTitle)
+                .foregroundStyle(row.isInBriefing ? MercuryColor.ink.color
+                                                  : MercuryColor.inkMuted.color)
+            Text(row.detail)
+                .font(MercuryType.figureCaption)
+                .foregroundStyle(MercuryColor.inkMuted.color)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(MercurySpace.comfortable)
+        .frame(width: 148, alignment: .leading)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .mercuryCard(row.isInBriefing ? .raised : .flat)
+    }
+}
+
+// MARK: - The back button
+
+/// Ink for the back button before iOS 26, which draws its own on glass.
+///
+/// It was the system's blue, and the player's bar is now the day's colour:
+/// blue on Monday's blue. The ink is adaptive and resolves against the bar's
+/// colour scheme, which the player sets from the day, so it is dark on a
+/// bright stage and white on a deep one.
+private struct BarTint: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            content.tint(MercuryColor.ink.color)
+        }
+    }
+}
+
+// MARK: - Opening the player
+
+/// The player grows out of the card. iOS 18's zoom; before that, a push.
+private struct PlayerZoomSource: ViewModifier {
+    let namespace: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.matchedTransitionSource(id: "player", in: namespace)
+        } else {
+            content
+        }
+    }
+}
+
+private struct PlayerZoom: ViewModifier {
+    let namespace: Namespace.ID
+    let isActive: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), isActive {
+            content.navigationTransition(.zoom(sourceID: "player", in: namespace))
+        } else {
+            content
+        }
+    }
+}
 
 /// The briefing's own contents page, one row per segment, on a single card.
 struct BriefingRows: View {
@@ -676,6 +819,7 @@ struct BriefingRows: View {
 
 struct BriefingRowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dayTheme) private var theme
 
     let row: BriefingDigest.Row
     let onTap: () -> Void
@@ -723,8 +867,10 @@ struct BriefingRowView: View {
     private var label: some View {
         HStack(spacing: MercurySpace.base) {
             Image(systemName: Self.symbol(for: row.id))
+                .symbolVariant(.fill)
                 .font(MercuryType.cardBody)
-                .foregroundStyle(MercuryColor.inkMuted.color)
+                .foregroundStyle(row.isInBriefing ? theme.accent.color
+                                                  : MercuryColor.inkMuted.color)
                 .frame(minWidth: 24)
                 .accessibilityHidden(true)
             labelText

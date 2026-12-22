@@ -34,6 +34,13 @@ struct ShowNotesView: View {
                     }
                 }
             }
+            Section {} footer: {
+                Label("Private to this device", systemImage: "lock.fill")
+                    .font(MercuryType.caption)
+                    .foregroundStyle(MercuryColor.inkMuted.color)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("This briefing is private to this device")
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Show notes")

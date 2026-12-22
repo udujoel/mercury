@@ -152,10 +152,13 @@ enum TranscriptScript {
         return (i + 1, segments.count)
     }
 
-    /// "Your world · 3 of 7", or just the label when the position is unknown.
-    static func segmentCaption(label: String?, position: (index: Int, total: Int)?) -> String? {
-        guard let label else { return nil }
-        guard let position else { return label }
-        return "\(label) · \(position.index) of \(position.total)"
+    /// Which of the two hosts is speaking: 0 for whoever spoke first in this
+    /// briefing, 1 for the other. Nil before anyone has.
+    ///
+    /// By first speaker rather than by name, for the reason the script's
+    /// colours are: the names come from the backend and are not a fixed pair.
+    static func hostIndex(of turn: Turn?, in turns: [Turn]) -> Int? {
+        guard let turn, let first = turns.first else { return nil }
+        return turn.speaker == first.speaker ? 0 : 1
     }
 }

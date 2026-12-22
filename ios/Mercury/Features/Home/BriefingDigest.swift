@@ -19,7 +19,7 @@ enum BriefingDigest {
         /// The segment id — `calendar`, `inbox`, `world`, `weather`.
         let id: String
         /// The label the BACKEND gave this segment. Not a client constant:
-        /// the chapter ribbon in the player reads the same field, and the two
+        /// the chapter menu in the player reads the same field, and the two
         /// screens naming the same audio differently is a bug waiting to
         /// happen the first time a segment is renamed server-side.
         let label: String
@@ -210,9 +210,15 @@ enum BriefingDigest {
     /// `briefingId` is the date the briefing is FOR, derived in the same
     /// timezone the cron is scheduled in.
     ///
-    /// `generatedAt` is still what names the day, because the weekday it
-    /// wants is only in a `Date` — and for anything but today the two agree.
-    static func title(briefingId: String?, generatedAt: Date?, now: Date = .now) -> String {
+    /// The weekday comes from the id too. It came from `generatedAt`, so a
+    /// briefing for Monday made on Sunday night was "Sunday's", under a strip
+    /// with Monday chosen and a card in Monday's colour.
+    ///
+    /// "Today" is asked in the server's zone, as the strip asks it. Asked in
+    /// the phone's, a traveller's own briefing for today was called
+    /// "Thursday's" for as long as the two dates differed.
+    static func title(briefingId: String?, generatedAt: Date?, now: Date = .now,
+                      timeZone: TimeZone = BriefingClock.serverTimeZone) -> String {
         // Same-DAY, not equal. This compared a briefing id against a bare
         // `yyyy-MM-dd` string, which was the same question until 2026-09-07
         // and has been a different one since: today's briefing is
@@ -226,23 +232,29 @@ enum BriefingDigest {
         // each was quietly answering a question nobody had asked since the
         // id changed shape.
         guard let briefingId,
-              !BriefingID.sameDay(briefingId, dayId.string(from: now)),
-              let generatedAt
+              !BriefingID.sameDay(briefingId, AppDelegate.briefingId(for: now, timeZone: timeZone)),
+              let weekday = weekday(ofBriefing: briefingId, generatedAt: generatedAt)
         else { return "Today's briefing" }
-        return "\(generatedAt.formatted(.dateTime.weekday(.wide)))'s briefing"
+        return "\(weekday)'s briefing"
     }
 
-    /// Fixed locale and calendar: this formats a machine identifier, and a
-    /// user on a non-Gregorian calendar would otherwise produce a string the
-    /// backend never wrote.
-    private static let dayId: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
+    private static func weekday(ofBriefing id: String, generatedAt: Date?) -> String? {
+        if let day = BriefingID.date(of: id) {
+            var style = Date.FormatStyle.dateTime.weekday(.wide)
+            style.timeZone = .gmt
+            return day.formatted(style)
+        }
+        return generatedAt?.formatted(.dateTime.weekday(.wide))
+    }
+
+    /// The card's own heading: "Today's briefing", or just "Wednesday". At
+    /// that size "Wednesday's briefing" is two lines, and the card is plainly
+    /// a briefing.
+    static func heading(for title: String) -> String {
+        let suffix = "'s briefing"
+        guard !title.hasPrefix("Today"), title.hasSuffix(suffix) else { return title }
+        return String(title.dropLast(suffix.count))
+    }
 
     // MARK: - Lengths
 

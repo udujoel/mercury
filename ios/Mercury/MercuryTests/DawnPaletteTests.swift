@@ -38,12 +38,12 @@ final class DawnPaletteTests: XCTestCase {
     func testResolvedAccentIsAFixedColourNotAPerProcessOne() {
         // The end-to-end version of the above: the bytes that actually render.
         let monday = DawnPalette.accent(weekday: 2)
-        XCTAssertEqual(monday.light.hexString, "#3C64D6")
-        XCTAssertEqual(monday.dark.hexString, "#6D91F5")
+        XCTAssertEqual(monday.light.hexString, "#3F61E0")
+        XCTAssertEqual(monday.dark.hexString, "#748FF5")
 
         let sunday = DawnPalette.accent(weekday: 1)
-        XCTAssertEqual(sunday.light.hexString, "#8B6527")
-        XCTAssertEqual(sunday.dark.hexString, "#BF8C35")
+        XCTAssertEqual(sunday.light.hexString, "#856825")
+        XCTAssertEqual(sunday.dark.hexString, "#B78F33")
     }
 
     func testHashIsSensitiveToOrderAndToEveryByte() {
@@ -97,6 +97,23 @@ final class DawnPaletteTests: XCTestCase {
         let tuesday = try XCTUnwrap(gregorian.date(byAdding: .day, value: 1, to: date))
         XCTAssertEqual(DawnPalette.anchor(for: sunday, calendar: gregorian).name, "Sunday")
         XCTAssertEqual(DawnPalette.anchor(for: tuesday, calendar: gregorian).name, "Tuesday")
+    }
+
+    func testSmallColouredTextIsTheHueOfTheDaysGround() {
+        for weekday in 1...7 {
+            let ground = DayTheme.theme(weekday: weekday).ground
+            let full = ColorMath.rgb(hue: DawnPalette.anchor(weekday: weekday).hue,
+                                     saturation: 1, brightness: 1)
+            // Same hue: the ground is that colour with white and black added,
+            // so stretching its channels to the full range gives it back.
+            let low = min(ground.red, ground.green, ground.blue)
+            let high = max(ground.red, ground.green, ground.blue)
+            for (channel, expected) in [(ground.red, full.red), (ground.green, full.green),
+                                        (ground.blue, full.blue)] {
+                XCTAssertEqual((channel - low) / (high - low), expected, accuracy: 0.01,
+                               "weekday \(weekday)")
+            }
+        }
     }
 
     func testAnchorHuesWalkColdToWarmMondayThroughSunday() {

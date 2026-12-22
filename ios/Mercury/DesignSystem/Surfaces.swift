@@ -73,22 +73,6 @@ enum MercurySurface {
         }
     }
 
-    /// How much of the page's wash a card gets. Enough that the day's colour is
-    /// present, little enough that the card does not become a swatch.
-    static let tintIntensity = 0.55
-
-    /// The wash a tinted card draws.
-    ///
-    /// The modifier below renders exactly this value and the tests measure
-    /// exactly this value, so the ground asserted in `ContrastTests` is the
-    /// ground on screen rather than a second model of it.
-    static func wash(elevation: Elevation, tintSeed: String, date: Date = Date()) -> AmbientBackground {
-        AmbientBackground(seed: tintSeed,
-                          intensity: tintIntensity,
-                          date: date,
-                          base: fill(elevation))
-    }
-
     /// The rim. Does the real separating work, and is the only one of the three
     /// that survives at every size and in every appearance.
     static let rimWidth: CGFloat = 1.0 / 3.0 * 2  // ~0.67pt: a hairline at 3x, visible at 2x
@@ -100,7 +84,6 @@ private struct MercuryCardSurface: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     let elevation: MercurySurface.Elevation
-    let tintSeed: String?
 
     private var isDark: Bool { colorScheme == .dark }
 
@@ -108,18 +91,7 @@ private struct MercuryCardSurface: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: MercurySurface.cornerRadius, style: .continuous)
         return content
             .background {
-                Group {
-                    if let tintSeed {
-                        // The wash carries its own ground — this card's
-                        // elevation fill — rather than being stacked over one.
-                        // Stacking meant the wash's opaque page surface painted
-                        // the elevation step away.
-                        MercurySurface.wash(elevation: elevation, tintSeed: tintSeed)
-                    } else {
-                        MercurySurface.fill(elevation).color
-                    }
-                }
-                .clipShape(shape)
+                MercurySurface.fill(elevation).color.clipShape(shape)
             }
             .overlay {
                 shape.strokeBorder(MercuryColor.hairline.color, lineWidth: MercurySurface.rimWidth)
@@ -149,16 +121,13 @@ private struct MercuryShadow: ViewModifier {
 
 extension View {
     /// Standard card treatment: raised fill, hairline rim, elevation shadow.
-    ///
-    /// Pass `tintSeed` to carry the day's colour into the card at reduced
-    /// strength; omit it for a card that should stay plain paper.
-    func mercuryCard(_ elevation: MercurySurface.Elevation = .raised,
-                     tintSeed: String? = nil) -> some View {
-        modifier(MercuryCardSurface(elevation: elevation, tintSeed: tintSeed))
+    /// Plain paper; `dayCard` is the coloured one.
+    func mercuryCard(_ elevation: MercurySurface.Elevation = .raised) -> some View {
+        modifier(MercuryCardSurface(elevation: elevation))
     }
 }
 
-/// Press feedback for a surface: it gives slightly under the finger.
+/// Press feedback for a surface: it gives under the finger and springs back.
 ///
 /// `.plain` only dims, which on a card holding a photograph is hard to see.
 /// Under Reduce Motion the scale goes and the dimming stays, so a press is
@@ -177,9 +146,9 @@ struct MercuryPressStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .scaleEffect(configuration.isPressed && !motion.reduceMotion ? 0.98 : 1)
-                .opacity(configuration.isPressed ? 0.85 : 1)
-                .animation(motion.resolve(MercuryMotion.tap), value: configuration.isPressed)
+                .scaleEffect(configuration.isPressed && !motion.reduceMotion ? 0.95 : 1)
+                .opacity(configuration.isPressed ? 0.9 : 1)
+                .animation(motion.resolve(MercuryMotion.bounce), value: configuration.isPressed)
         }
     }
 }

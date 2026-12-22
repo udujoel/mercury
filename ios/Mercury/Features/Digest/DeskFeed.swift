@@ -72,7 +72,25 @@ struct DeskFeed: View {
 
             ForEach(rest) { story in
                 DeskRow(story: story) { onSelect(story) }
+                    .modifier(GlideIn())
             }
+        }
+    }
+}
+
+/// Rows swell into place as they come up from the foot of the screen.
+private struct GlideIn: ViewModifier {
+    @Environment(\.mercuryMotion) private var motion
+
+    func body(content: Content) -> some View {
+        let moves = motion.allowsAmbientMotion
+        return content.scrollTransition(.interactive, axis: .vertical) { row, phase in
+            // Only from below. Shrinking a row as it leaves the top takes it
+            // away from someone still reading it.
+            let arriving = moves && phase == .bottomTrailing
+            return row
+                .scaleEffect(arriving ? 0.9 : 1, anchor: .top)
+                .opacity(arriving ? 0.4 : 1)
         }
     }
 }
@@ -118,9 +136,11 @@ struct DeskRow: View {
 ///
 /// Two forms. With a photograph, the text sits on a scrim at the foot of it.
 /// Without one, which is ordinary because rule 5 discards the email bodies
-/// pictures live in, it is a tinted card in ink: white text over a darkened
-/// placeholder looked like an image that had failed.
+/// pictures live in, it is a card in the day's colour: white text over a
+/// darkened placeholder looked like an image that had failed.
 struct LeadCard: View {
+    @Environment(\.dayTheme) private var theme
+
     let story: DigestStory
     let onTap: () -> Void
 
@@ -139,9 +159,9 @@ struct LeadCard: View {
             if let url = story.imageURL {
                 photograph(url)
             } else {
-                text(onDarkGround: false)
-                    .padding(MercurySpace.gutter)
-                    .mercuryCard(.raised, tintSeed: story.id)
+                text(ink: theme.ink.color)
+                    .padding(MercurySpace.generous)
+                    .dayCard(theme)
             }
         }
         .buttonStyle(.mercuryPress)
@@ -152,7 +172,7 @@ struct LeadCard: View {
     private func photograph(_ url: URL) -> some View {
         let shape = RoundedRectangle(cornerRadius: MercuryColor.cardCornerRadius,
                                      style: .continuous)
-        return text(onDarkGround: true)
+        return text(ink: .white, standfirst: .white.opacity(Self.standfirstOpacity))
             .padding(MercurySpace.gutter)
             .padding(.top, Self.scrimFade - MercurySpace.gutter)
             .background {
@@ -176,13 +196,13 @@ struct LeadCard: View {
             .contentShape(shape)
     }
 
-    private func text(onDarkGround: Bool) -> some View {
+    private func text(ink: Color, standfirst standfirstInk: Color? = nil) -> some View {
         VStack(alignment: .leading, spacing: MercurySpace.snug) {
-            DeskEyebrow(story: story, onDarkGround: onDarkGround)
+            DeskEyebrow(story: story, ink: ink)
 
             Text(story.headline)
                 .font(MercuryType.headline)
-                .foregroundStyle(onDarkGround ? .white : MercuryColor.ink.color)
+                .foregroundStyle(ink)
                 .multilineTextAlignment(.leading)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -190,9 +210,7 @@ struct LeadCard: View {
             if let standfirst {
                 Text(standfirst)
                     .font(MercuryType.cardBody)
-                    .foregroundStyle(onDarkGround
-                                     ? .white.opacity(Self.standfirstOpacity)
-                                     : MercuryColor.inkMuted.color)
+                    .foregroundStyle(standfirstInk ?? ink)
                     .multilineTextAlignment(.leading)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -219,22 +237,23 @@ struct LeadCard: View {
 /// does the same, with the most authoritative outlet named and drawn first.
 struct DeskEyebrow: View {
     let story: DigestStory
-    var onDarkGround: Bool = false
+    /// What to write in on a picture or a coloured card. Nil on paper.
+    var ink: Color?
 
     /// Worked out once per view rather than on every read: `body` and
     /// `line` both need it, and a desk renders a dozen of these.
     private let outlets: [String]
 
-    init(story: DigestStory, onDarkGround: Bool = false) {
+    init(story: DigestStory, ink: Color? = nil) {
         self.story = story
-        self.onDarkGround = onDarkGround
+        self.ink = ink
         self.outlets = SourceAttribution.outlets(of: story)
     }
 
     var body: some View {
         HStack(spacing: MercurySpace.snug) {
             if !outlets.isEmpty {
-                SourceStack(outlets: outlets, onDarkGround: onDarkGround)
+                SourceStack(outlets: outlets, onDarkGround: ink != nil)
             }
             HStack(spacing: MercurySpace.tight) {
                 if story.coveredInAudio {
@@ -250,10 +269,7 @@ struct DeskEyebrow: View {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(
-            onDarkGround ? AnyShapeStyle(.white.opacity(0.9))
-                         : AnyShapeStyle(MercuryColor.inkFaint.color)
-        )
+        .foregroundStyle(ink ?? MercuryColor.inkFaint.color)
     }
 
     private var line: String {
@@ -277,6 +293,9 @@ struct StoryImage: View {
     @Environment(\.mercuryMotion) private var motion
 
     let url: URL?
+    /// The mark in the day's full colours, where it is the only picture on
+    /// the page. A column of thumbnails in them would shout.
+    var isVivid: Bool = false
 
     var body: some View {
         if let url {
@@ -291,11 +310,11 @@ struct StoryImage: View {
                     MercuryColor.hairline.color
                 default:
                     // A publisher's CDN refusing a hotlink is ordinary.
-                    MercuryMark()
+                    MercuryMark(isVivid: isVivid)
                 }
             }
         } else {
-            MercuryMark()
+            MercuryMark(isVivid: isVivid)
         }
     }
 }
@@ -357,6 +376,9 @@ struct Thumbnail: View {
 /// the larger one to fill the smaller wastes memory on every row.
 struct MercuryMark: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dayTheme) private var theme
+
+    var isVivid: Bool = false
 
     /// The icon's sun, held inside the sky it rises into.
     ///
@@ -389,13 +411,14 @@ struct MercuryMark: View {
             // Resolved here rather than left to the token's dynamic colour,
             // so the drawing follows the appearance it is redrawn for.
             let isDark = colorScheme == .dark
-            let tint = MercuryColor.accent.resolved(dark: isDark)
+            let tint = theme.accent.resolved(dark: isDark)
             let ground = tint.composited(
                 opacity: 0.14, over: MercuryColor.surfaceRaised.resolved(dark: isDark))
             context.fill(Path(CGRect(origin: .zero, size: size)),
-                         with: .color(ground.color))
+                         with: .color(isVivid ? theme.ground.color : ground.color))
 
-            let accent = GraphicsContext.Shading.color(tint.color)
+            let accent = GraphicsContext.Shading.color(
+                isVivid ? theme.sun.color : tint.color)
 
             // The sun: a disc CLIPPED to the sky, so it reads as rising out
             // of the horizon rather than resting on it.

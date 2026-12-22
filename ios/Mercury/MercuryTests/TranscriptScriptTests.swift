@@ -264,22 +264,21 @@ final class TranscriptScriptTests: XCTestCase {
     }
 
     /// A manifest whose turns name a segment its own `segments` array omits.
-    /// The backend should not produce one; if it ever does, the caption drops
-    /// the position rather than the screen dropping the caption.
+    /// The backend should not produce one; if it ever does, the title loses
+    /// its "Part 3 of 6" and the screen keeps its title.
     func testASegmentMissingFromTheListHasNoPosition() {
         XCTAssertNil(TranscriptScript.position(ofSegment: "sign_off", in: segments))
-        XCTAssertEqual(
-            TranscriptScript.segmentCaption(label: "Sign-off", position: nil), "Sign-off")
     }
 
-    func testTheCaptionReadsAsALabelAndAPosition() {
-        XCTAssertEqual(
-            TranscriptScript.segmentCaption(label: "Your world", position: (3, 7)),
-            "Your world · 3 of 7")
-    }
-
-    func testNoLabelMeansNoCaptionAtAll() {
-        XCTAssertNil(TranscriptScript.segmentCaption(label: nil, position: (3, 7)))
+    func testHostsAreTheFirstSpeakerAndTheOther() {
+        let turns = [
+            Turn(speaker: "Maya", segment: "world", text: "One.", startMs: 0, endMs: 1_000),
+            Turn(speaker: "Alex", segment: "world", text: "Two.", startMs: 1_000, endMs: 2_000),
+            Turn(speaker: "Maya", segment: "world", text: "Three.", startMs: 2_000, endMs: 3_000),
+        ]
+        XCTAssertEqual(turns.map { TranscriptScript.hostIndex(of: $0, in: turns) }, [0, 1, 0])
+        XCTAssertNil(TranscriptScript.hostIndex(of: nil, in: turns))
+        XCTAssertNil(TranscriptScript.hostIndex(of: turns[0], in: []))
     }
 }
 

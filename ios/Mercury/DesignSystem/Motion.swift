@@ -19,6 +19,13 @@ enum MercuryMotion {
     /// A control acknowledging a tap.
     static let tap = Animation.spring(response: 0.30, dampingFraction: 0.82)
 
+    /// Something with a bit of life in it: the sun, the hosts, a pressed card.
+    /// Low damping on purpose, so it overshoots and settles.
+    static let bounce = Animation.spring(response: 0.42, dampingFraction: 0.58)
+
+    /// The sun coming up when a screen opens. Once, and slow enough to watch.
+    static let rise = Animation.spring(response: 0.95, dampingFraction: 0.62)
+
     /// A card or row moving to a new position.
     static let reposition = Animation.spring(response: 0.42, dampingFraction: 0.86)
 

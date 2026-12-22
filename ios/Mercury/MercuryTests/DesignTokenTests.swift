@@ -60,11 +60,12 @@ final class DesignTokenTests: XCTestCase {
         // The one rule tasks 2, 3 and 7 have to follow: anything a host says is
         // set in the serif, anything the app says is set in SF.
         for token in MercuryType.dynamicTypeContract {
-            let isVoice = MercuryType.voiceTokenNames.contains(token.name)
-            XCTAssertEqual(token.design, isVoice ? .serif : .default,
+            let expected: Font.Design = MercuryType.voiceTokenNames.contains(token.name) ? .serif
+                : MercuryType.displayTokenNames.contains(token.name) ? .rounded : .default
+            XCTAssertEqual(token.design, expected,
                            "\(token.name) is on the wrong side of the serif/sans rule")
         }
-        XCTAssertEqual(MercuryType.voiceTokenNames, ["greeting", "transcript", "quote"])
+        XCTAssertEqual(MercuryType.voiceTokenNames, ["transcript", "quote"])
     }
 
     func testDigitsThatLineUpUseTabularFigures() {
@@ -104,7 +105,8 @@ final class DesignTokenTests: XCTestCase {
     // MARK: - Motion
 
     func testReduceMotionReplacesMovementWithAFade() {
-        let moving = [MercuryMotion.tap, MercuryMotion.reposition, MercuryMotion.present]
+        let moving = [MercuryMotion.tap, MercuryMotion.reposition, MercuryMotion.present,
+                      MercuryMotion.bounce, MercuryMotion.rise]
         for animation in moving {
             XCTAssertEqual(MercuryMotion.resolved(animation, reduceMotion: true),
                            MercuryMotion.reducedSubstitute)
@@ -156,45 +158,6 @@ final class DesignTokenTests: XCTestCase {
         let off = MercuryMotionContext(reduceMotion: false)
         XCTAssertTrue(off.allowsAmbientMotion)
         XCTAssertEqual(off.resolve(MercuryMotion.tap), MercuryMotion.tap)
-    }
-
-    // MARK: - Noise
-
-    func testSplitMix64IsDeterministicAcrossInstances() {
-        var a = SplitMix64(seed: 0x9E37_79B9_7F4A_7C15)
-        var b = SplitMix64(seed: 0x9E37_79B9_7F4A_7C15)
-        for _ in 0..<64 { XCTAssertEqual(a.next(), b.next()) }
-    }
-
-    func testSplitMix64MatchesItsReferenceOutput() {
-        // Literals, for the same reason DawnPaletteTests uses literals: a
-        // generator carrying process state cannot match a fixed sequence.
-        var generator = SplitMix64(seed: 0)
-        XCTAssertEqual(generator.next(), 0xE220_A839_7B1D_CDAF)
-        XCTAssertEqual(generator.next(), 0x6E78_9E6A_A1B9_65F4)
-        XCTAssertEqual(generator.next(), 0x06C4_5D18_8009_454F)
-    }
-
-    func testSplitMix64UnitStaysInRange() {
-        var generator = SplitMix64(seed: 12345)
-        for _ in 0..<10_000 {
-            let u = generator.nextUnit()
-            XCTAssertGreaterThanOrEqual(u, 0.0)
-            XCTAssertLessThan(u, 1.0)
-        }
-    }
-
-    func testNoiseFieldIsAFixedSizeTableNotAreaScaled() {
-        // The old overlay drew width * height / 40 ellipses — roughly 5,850 for
-        // one full-width card, growing with area, on every redraw. A constant
-        // table is the fix; this pins the constant.
-        XCTAssertEqual(NoiseOverlay.pointCount, 900)
-    }
-
-    func testNoiseOffsetIsDeterministicPerSeedAndDiffersBetweenSeeds() {
-        // Two surfaces on screen must not share a field, or the pattern reads.
-        XCTAssertEqual(DawnPalette.fnv1a("greeting"), DawnPalette.fnv1a("greeting"))
-        XCTAssertNotEqual(DawnPalette.fnv1a("greeting"), DawnPalette.fnv1a("inbox"))
     }
 
     // MARK: - Surfaces

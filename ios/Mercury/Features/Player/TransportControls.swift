@@ -82,14 +82,13 @@ struct TransportControls: View {
     private var playButton: some View {
         Button(action: onTogglePlay) {
             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 28, weight: .semibold))
+                .font(.system(size: 34, weight: .black))
                 .contentTransition(motion.reduceMotion ? .identity : .symbolEffect(.replace))
-                .foregroundStyle(MercuryColor.inkOnAccent.color)
-                // A FILL with a glyph on it, not ink — see the note in
-                // ChapterTabs. `inkOnAccent` is the token that exists for
-                // exactly this.
-                .frame(width: 72, height: 72)
-                .background(Circle().fill(MercuryColor.accent.color))
+                // Ink, not the day's colour: the stage above has that, and
+                // two loud things on a screen is one too many.
+                .foregroundStyle(MercuryColor.surface.color)
+                .frame(width: 84, height: 84)
+                .background(Circle().fill(MercuryColor.ink.color))
                 .contentShape(Circle())
         }
         .buttonStyle(.mercuryPress)
@@ -100,14 +99,16 @@ struct TransportControls: View {
     private func skip(by delta: Int, symbol: String, label: String) -> some View {
         Button { onSkip(delta) } label: {
             Image(systemName: symbol)
-                .font(.system(size: 26, weight: .regular))
+                .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(MercuryColor.ink.color)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.mercuryPress)
         .frame(maxWidth: .infinity)
         .disabled(!isEnabled)
+        // The press style does not dim a disabled button and `.plain` did.
+        .opacity(isEnabled ? 1 : 0.4)
         .accessibilityLabel(label)
     }
 

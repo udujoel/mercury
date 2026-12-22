@@ -23,6 +23,7 @@ import SwiftUI
 /// carries — which is why it ships first.
 struct TranscriptView: View {
     @Environment(\.mercuryMotion) private var motion
+    @Environment(\.dayTheme) private var theme
 
     let turns: [Turn]
     let activeTurn: Turn?
@@ -35,7 +36,7 @@ struct TranscriptView: View {
     /// the whole script.
     var positionMs: Int = 0
     /// False until there is audio in the engine, matching the scrubber and
-    /// the chapter ribbon: tapping a line is a seek, and a seek with no file
+    /// the chapter menu: tapping a line is a seek, and a seek with no file
     /// does nothing.
     var isEnabled: Bool = true
     let onSelect: (Turn) -> Void
@@ -79,7 +80,7 @@ struct TranscriptView: View {
             }
             // Entering mid-briefing has to start in the right place, and the
             // scroll view has not measured its content when `onAppear` runs
-            // — the same yield ChapterTabs documents.
+            // yet, so this waits a turn of the run loop.
             .task {
                 await Task.yield()
                 guard let id = activeTurn?.id else { return }
@@ -103,11 +104,12 @@ struct TranscriptView: View {
 
         VStack(alignment: .leading, spacing: MercurySpace.tight) {
             if TranscriptScript.showsSpeaker(at: index, in: turns) {
-                Text(TranscriptScript.speakerLabel(turn.speaker))
-                    .font(MercuryType.eyebrow)
-                    .textCase(.uppercase)
-                    .tracking(0.6)
-                    .foregroundStyle(speakerColor(turn.speaker).color)
+                HStack(spacing: MercurySpace.snug) {
+                    portrait(turn)
+                    Text(TranscriptScript.speakerLabel(turn.speaker))
+                        .font(MercuryType.chapterTab)
+                        .foregroundStyle(MercuryColor.ink.color)
+                }
                     .accessibilityLabel(TranscriptScript.speakerLabel(turn.speaker))
             }
 
@@ -172,42 +174,18 @@ struct TranscriptView: View {
         }
     }
 
-    /// The two hosts, told apart.
+    /// The host from the stage above, at the size of a name.
     ///
-    /// The day's accent marks the second speaker, which is the only place in
-    /// the transcript colour appears and the only thing in it colour could
-    /// honestly mean. Deliberately keyed off the first speaker seen rather
-    /// than a hardcoded "A"/"B": the backend names hosts in the script and
-    /// those names are not a fixed pair.
-    private func speakerColor(_ speaker: String) -> AdaptiveColor {
-        speaker == turns.first?.speaker ? MercuryColor.ink : MercuryColor.accent
-    }
-}
-
-// MARK: - Where you are
-
-/// The segment being discussed, centred beneath the script.
-///
-/// It reads "Your world · 3 of 7". The chapter ribbon says where you can go;
-/// this says where you are, in words, at the place the eye leaves the text —
-/// which is what makes the shape of the briefing legible while listening
-/// rather than only when scrubbing.
-struct SegmentIndicator: View {
-    let label: String?
-    let position: (index: Int, total: Int)?
-
-    var body: some View {
-        if let caption = TranscriptScript.segmentCaption(label: label, position: position) {
-            Text(caption)
-                .font(MercuryType.eyebrow)
-                .textCase(.uppercase)
-                .tracking(0.6)
-                .foregroundStyle(MercuryColor.inkFaint.color)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .accessibilityLabel(
-                    position.map { "\(label ?? "") , part \($0.index) of \($0.total)" } ?? (label ?? "")
-                )
-        }
+    /// The names used to be told apart by colour alone, and in colours that
+    /// were not the hosts' own.
+    private func portrait(_ turn: Turn) -> some View {
+        Circle()
+            .fill(TranscriptScript.hostIndex(of: turn, in: turns) == 0
+                  ? theme.sun.color : theme.ink.color)
+            .padding(4)
+            .background(theme.ground.color, in: Circle())
+            .frame(width: 20, height: 20)
+            .accessibilityHidden(true)
     }
 }
 
@@ -227,8 +205,6 @@ struct SegmentIndicator: View {
     ]
     return VStack(spacing: 0) {
         TranscriptView(turns: turns, activeTurn: turns[1], onSelect: { _ in })
-        SegmentIndicator(label: "Your world", position: (3, 7))
-            .padding(.bottom, MercurySpace.comfortable)
     }
     .background(MercuryColor.surface.color)
 }

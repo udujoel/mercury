@@ -2297,6 +2297,27 @@ needing action belongs to follow_ups had lost its last word in an earlier
 edit. Mail awaiting a reply is now taken out of the inbox list, and repeating
 is something the editor pass looks for.
 
+## 2026-12-22 - a bolder look, a few hours after the polite one
+
+The first UI round was asked for again on the day it merged, in stronger
+words. The polish had tuned every surface and changed
+the character of none of them, so on a phone it looked like the same app. A
+request for "more modern" was read as finish when it meant personality; a
+preview picture before the work would have settled that in one message, and
+this time one was sent first.
+
+Two things from drawing the preview that the code does not show:
+
+- The first version dimmed the day colours for dark mode, as every other token
+  does. Yellow, coral and orange turned to mud. They are the same in both
+  appearances now, and that is safe because they are never a whole page.
+- `installTap` ignores the buffer size it is asked for and delivers about ten
+  buffers a second (measured on the simulator). Driving a shape straight from
+  it stutters, so the meter eases between readings by elapsed time.
+- A cubic keyframe takes its end speed from the keyframe after it. The burst at
+  the end of a briefing followed one with an instant drop to zero, and the
+  dots left the screen in a tenth of a second.
+
 ## 2026-12-22 - joining newsletters, and marking what was told (tasks 74, 75)
 
 Both faults were code that worked in its tests and had no effect in

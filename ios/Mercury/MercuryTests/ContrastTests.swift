@@ -103,7 +103,7 @@ final class ContrastTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(
             ColorMath.contrast(secondDraft, MercuryColor.surface.light), ColorMath.aaBody)
         let washed = DawnPalette.accentColor(hue: DawnPalette.anchor(weekday: 2).hue, dark: false)
-            .composited(opacity: AmbientBackground.maxTintOpacity, over: MercuryColor.surface.light)
+            .composited(opacity: 0.08, over: MercuryColor.surface.light)
         XCTAssertLessThan(ColorMath.contrast(secondDraft, washed), ColorMath.aaBody)
 
         // What shipped survives both.
@@ -191,75 +191,45 @@ final class ContrastTests: XCTestCase {
         }
     }
 
-    // MARK: - The ambient wash
+    // MARK: - The day at full strength
 
-    func testTheAmbientWashCannotPushInkOutOfAA() {
-        // AmbientBackground tints the ground with the day's accent. However
-        // subtle it looks, it moves the ground's luminance, and ink contrast is
-        // measured against the *washed* ground rather than the token.
+    /// The hero card, the player's stage and the days in the calendar strip
+    /// all write in `ink` on `ground`, and the play glyph sits on the sun.
+    func testEveryDaysInkClearsAAOnItsGroundAndItsSun() {
         for weekday in 1...7 {
-            for hue in DawnPalette.hueBandSamples(weekday: weekday, steps: 13) {
-                for isDark in [false, true] {
-                    let accent = DawnPalette.accentColor(hue: hue, dark: isDark)
-                    let ground = MercuryColor.surface.resolved(dark: isDark)
-                    let washed = accent.composited(opacity: AmbientBackground.maxTintOpacity, over: ground)
-                    for (name, ink) in MercuryColor.inkTokensForTesting {
-                        let ratio = ColorMath.contrast(ink.resolved(dark: isDark), washed)
-                        XCTAssertGreaterThanOrEqual(
-                            ratio, ColorMath.aaBody,
-                            "\(name) over washed ground [\(isDark ? "dark" : "light")]: \(ratio):1"
-                        )
-                    }
-                }
+            let theme = DayTheme.theme(weekday: weekday)
+            XCTAssertGreaterThanOrEqual(
+                ColorMath.contrast(theme.ink, theme.ground), ColorMath.aaBody,
+                "ink on ground, weekday \(weekday)")
+            XCTAssertGreaterThanOrEqual(
+                ColorMath.contrast(theme.glyph, theme.sun), ColorMath.aaBody,
+                "glyph on sun, weekday \(weekday)")
+            // The system's title and back button over the same ground.
+            let chrome = RGB(hex: theme.chrome == .dark ? "FFFFFF" : "000000")
+            XCTAssertGreaterThanOrEqual(
+                ColorMath.contrast(chrome, theme.ground), ColorMath.aaBody,
+                "bar text on ground, weekday \(weekday)")
+        }
+    }
+
+    /// A briefing made on Sunday evening for Monday is Monday's, whatever
+    /// zone the phone is in.
+    func testTheColoursAreThoseOfTheDayTheBriefingIsFor() {
+        // 2026-12-20 was a Sunday.
+        for offset in 0..<7 {
+            let day = String(format: "2026-12-%02d", 20 + offset)
+            for id in [day, "\(day)-2330"] {
+                XCTAssertEqual(DayTheme.theme(briefingId: id),
+                               DayTheme.theme(weekday: offset + 1), id)
             }
         }
     }
 
-    /// The test above measures a ground it builds itself. This one measures the
-    /// ground the *view* produces, from the view's own stored properties, which
-    /// is the gap the `dark: false` bug lived in: the arithmetic above was
-    /// right and the renderer disagreed with it.
-    func testInkClearsAAOverTheGroundTheViewItselfComputes() {
-        for isDark in [false, true] {
-            for family in [AmbientBackground.Family.derived, .greeting, .weather, .calendar, .inbox] {
-                let page = AmbientBackground(seed: "briefing", family: family)
-                let card = MercurySurface.wash(elevation: .raised, tintSeed: "briefing")
-                for ground in [page.ground(dark: isDark), card.ground(dark: isDark)] {
-                    for (name, ink) in MercuryColor.inkTokensForTesting {
-                        let ratio = ColorMath.contrast(ink.resolved(dark: isDark), ground)
-                        XCTAssertGreaterThanOrEqual(
-                            ratio, ColorMath.aaBody,
-                            "\(name) on \(family) ground \(ground.hexString) "
-                            + "[\(isDark ? "dark" : "light")]: \(ratio):1")
-                    }
-                }
-            }
+    func testAnUnreadableIdFallsBackToToday() {
+        let now = Date()
+        for id in [nil, "", "latest"] as [String?] {
+            XCTAssertEqual(DayTheme.theme(briefingId: id, now: now), DayTheme.theme(for: now))
         }
-    }
-
-    func testTheAccentClearsAAAsTextOverThePlayersWash() {
-        // The second host's name is accent text on the player's washed page.
-        // At full strength that pair fails on paper, which is why the player
-        // asks for less; the second assertion keeps this one honest.
-        var worst = Double.infinity
-        var worstAtFullStrength = Double.infinity
-        for weekday in 1...7 {
-            for isDark in [false, true] {
-                let accent = DawnPalette.accent(weekday: weekday).resolved(dark: isDark)
-                let base = MercuryColor.surface.resolved(dark: isDark)
-                for hue in DawnPalette.hueBandSamples(weekday: weekday, steps: 13) {
-                    let wash = DawnPalette.accentColor(hue: hue, dark: isDark)
-                    func ratio(_ intensity: Double) -> Double {
-                        ColorMath.contrast(accent, AmbientBackground.washedGround(
-                            base: base, accent: wash, intensity: intensity))
-                    }
-                    worst = min(worst, ratio(PlayerView.washIntensity))
-                    worstAtFullStrength = min(worstAtFullStrength, ratio(1))
-                }
-            }
-        }
-        XCTAssertGreaterThanOrEqual(worst, ColorMath.aaBody)
-        XCTAssertLessThan(worstAtFullStrength, ColorMath.aaBody)
     }
 
     func testTheLeadCardsScrimHoldsUpOverAPureWhitePhotograph() {
@@ -269,87 +239,7 @@ final class ContrastTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(ColorMath.contrast(standfirst, ground), ColorMath.aaBody)
     }
 
-    // MARK: - The wash resolves the appearance it is drawn in
-
-    func testTheWashUsesTheAppearancesOwnAccentRatherThanAlwaysTheLightOne() {
-        // The accent is pinned to a different luminance per appearance — 0.150
-        // on paper, 0.300 on night — so "the light accent in dark mode" is not
-        // a near-miss, it is a colour solved against the wrong ground.
-        for weekday in 1...7 {
-            let date = Self.date(weekday: weekday)
-            let light = AmbientBackground.accent(seed: "greeting", date: date, family: .greeting, dark: false)
-            let dark = AmbientBackground.accent(seed: "greeting", date: date, family: .greeting, dark: true)
-
-            XCTAssertEqual(light.relativeLuminance, DawnPalette.lightAccentLuminance, accuracy: 1e-4)
-            XCTAssertEqual(dark.relativeLuminance, DawnPalette.darkAccentLuminance, accuracy: 1e-4)
-            XCTAssertNotEqual(light, dark)
-        }
-    }
-
-    func testTheHardcodedLightAccentMeasurablyChangedTheDarkGround() {
-        // The bug, stated as a number rather than as a description. Washing the
-        // dark page with the light accent lands on a different ground than
-        // washing it with the dark accent — the light accent carries barely
-        // half the luminance the dark target asks for, so the dark wash it
-        // rendered was roughly half the strength the tokens were tuned against.
-        let date = Self.date(weekday: 2)
-        let correct = AmbientBackground(seed: "greeting", date: date, family: .greeting).ground(dark: true)
-        let buggy = AmbientBackground.washedGround(
-            base: MercuryColor.surface.dark,
-            accent: AmbientBackground.accent(seed: "greeting", date: date, family: .greeting, dark: false),
-            intensity: 1.0)
-
-        XCTAssertNotEqual(correct, buggy)
-        XCTAssertGreaterThan(correct.relativeLuminance, buggy.relativeLuminance,
-                             "the dark accent is the brighter of the two, so the correct wash lifts "
-                             + "the near-black page further than the light accent did")
-        // Both still clear AA — this was a fidelity bug, not a legibility one,
-        // and saying so is more useful than implying the app was unreadable.
-        for ground in [correct, buggy] {
-            XCTAssertGreaterThanOrEqual(
-                ColorMath.contrast(MercuryColor.inkFaint.dark, ground), ColorMath.aaBody)
-        }
-    }
-
     // MARK: - Elevation
-
-    func testATintedCardKeepsTheElevationStepItsUntintedNeighbourHas() {
-        // The defect: `AmbientBackground` opened with an opaque
-        // `MercuryColor.surface`, so a card that asked for a tint had its
-        // `surfaceRaised` fill painted over with page paper. Two cards in one
-        // list, one tinted and one not, sat on different grounds — and the
-        // tinted one sat on the page, which is the opposite of raised.
-        // Note the metric. "Lighter than the page" is *not* the property: on
-        // light the accent is darker than paper, so the wash pulls a white card
-        // below page luminance and the card ends up slightly darker than the
-        // page — separation there comes from the rim and the shadow. What must
-        // survive is the elevation *fill*: a tinted card has to be built from
-        // the ground its elevation asked for, not from the page.
-        for isDark in [false, true] {
-            let page = MercuryColor.surface.resolved(dark: isDark)
-            let raised = MercurySurface.fill(.raised).resolved(dark: isDark)
-            let plainStep = abs(raised.relativeLuminance - page.relativeLuminance)
-            XCTAssertGreaterThan(plainStep, 0, "surfaceRaised must differ from surface at all")
-
-            let tinted = MercurySurface.wash(elevation: .raised, tintSeed: "briefing").ground(dark: isDark)
-
-            // The pre-fix ground: the identical wash, but composited over the
-            // page because `AmbientBackground` insisted on painting its own.
-            let regressed = AmbientBackground.washedGround(
-                base: page,
-                accent: AmbientBackground.accent(seed: "briefing", date: Date(),
-                                                 family: .derived, dark: isDark),
-                intensity: MercurySurface.tintIntensity)
-
-            XCTAssertNotEqual(tinted, regressed,
-                              "the tinted card must not resolve to the page's washed ground")
-            let survivingStep = abs(tinted.relativeLuminance - regressed.relativeLuminance)
-            XCTAssertGreaterThan(
-                survivingStep, plainStep * 0.8,
-                "the wash is a few percent alpha, so nearly all of the elevation step should "
-                + "survive it [\(isDark ? "dark" : "light")]: plain \(plainStep), surviving \(survivingStep)")
-        }
-    }
 
     func testFlatIsFlushWithThePageAndRaisedIsNot() {
         // `.flat` is documented as "flush with the page — a section that is
@@ -367,16 +257,5 @@ final class ContrastTests: XCTestCase {
             XCTAssertNotEqual(MercurySurface.fill(.raised).resolved(dark: isDark),
                               MercurySurface.fill(.flat).resolved(dark: isDark))
         }
-    }
-
-    /// Seven consecutive days, so every weekday anchor is exercised. Which
-    /// index lands on which weekday depends on the runner's calendar and does
-    /// not matter here: the assertions hold for every anchor, which is the
-    /// property being checked.
-    private static func date(weekday: Int) -> Date {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        let start = calendar.date(from: DateComponents(year: 2026, month: 8, day: 30))!
-        return calendar.date(byAdding: .day, value: weekday - 1, to: start)!
     }
 }

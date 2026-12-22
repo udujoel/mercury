@@ -14,6 +14,7 @@ import SwiftUI
 /// through to the player.
 struct MiniPlayerBar: View {
     @Environment(\.mercuryMotion) private var motion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     let manifest: BriefingManifest
     let playback: PlaybackCoordinator
@@ -34,47 +35,43 @@ struct MiniPlayerBar: View {
     }
 
     /// The bar's height at default text sizes. A minimum, not a fixed
-    /// height: the title scales with Dynamic Type, and a fixed 56pt would
+    /// height: the title scales with Dynamic Type, and a fixed one would
     /// let it spill out of the capsule at the accessibility sizes.
-    private static let height: CGFloat = 56
+    private static let height: CGFloat = 60
 
     var body: some View {
         Button(action: onOpen) {
-            VStack(spacing: MercurySpace.hair) {
-                HStack(spacing: MercurySpace.base) {
-                    Image(systemName: playback.isPlaying ? "waveform" : "play.fill")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(MercuryColor.accent.color)
-                        .frame(width: 24)
+            HStack(spacing: MercurySpace.base) {
+                disc
 
-                    // Hierarchical styles, not the ink tokens. The tokens
-                    // follow the system appearance only, and glass changes its
-                    // own lightness with what scrolls under it: over a dark
-                    // photo card in light mode it darkens while `ink` stays
-                    // near-black. `.primary` and `.secondary` get the
-                    // vibrancy pass on glass and on the material fallback.
-                    Text(title)
-                        .font(MercuryType.cardBody)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                // Hierarchical styles, not the ink tokens. The tokens
+                // follow the system appearance only, and glass changes its
+                // own lightness with what scrolls under it: over a dark
+                // photo card in light mode it darkens while `ink` stays
+                // near-black. `.primary` and `.secondary` get the
+                // vibrancy pass on glass and on the material fallback.
+                Text(title)
+                    .font(MercuryType.rowTitle)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    // Shrinks before it breaks: "Weather" was "Weat / her".
+                    .minimumScaleFactor(0.5)
 
-                    Spacer(minLength: MercurySpace.snug)
+                Spacer(minLength: MercurySpace.snug)
 
+                // The ring says it too, and at these sizes the title needs
+                // the width.
+                if !typeSize.isAccessibilitySize {
                     Text(PlayerTransport.timecode(ms: playback.positionMs))
                         .font(MercuryType.timecode)
                         .foregroundStyle(.secondary)
                 }
-                .frame(minHeight: 44)
-
-                // Under the row rather than overlaid on it, so a larger title
-                // pushes the line down instead of being drawn through. At the
-                // default height the extra inset equals the capsule's radius,
-                // which keeps the line on the straight run of the edge.
-                progressLine
-                    .padding(.horizontal, MercurySpace.snug)
             }
-            .padding(.horizontal, MercurySpace.gutter)
-            .padding(.vertical, MercurySpace.tight)
+            // Tighter on the side the disc is on, so it sits in the capsule's
+            // round end with the same margin all the way round.
+            .padding(.leading, MercurySpace.snug)
+            .padding(.trailing, MercurySpace.gutter)
+            .padding(.vertical, MercurySpace.snug)
             .frame(maxWidth: .infinity)
             .frame(minHeight: Self.height)
         }
@@ -129,19 +126,34 @@ struct MiniPlayerBar: View {
         .accessibilityHidden(true)
     }
 
-    /// A hairline, not a bar. The played portion is the day's accent. The
-    /// track is a hierarchical fill rather than the `hairline` token, which is
-    /// tuned to separate rows on opaque paper and all but vanishes on glass.
-    private var progressLine: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Rectangle().fill(.quaternary)
-                Rectangle()
-                    .fill(MercuryColor.accent.color)
-                    .frame(width: proxy.size.width * progress)
+    /// The day's sun in miniature: a disc that moves with the voice, inside a
+    /// ring that fills as the briefing plays.
+    ///
+    /// The colours are those of the briefing in the engine, which is not the
+    /// one on screen while another day is being browsed.
+    private var disc: some View {
+        let theme = DayTheme.theme(briefingId: manifest.briefingId)
+        let isMoving = playback.isPlaying && motion.allowsAmbientMotion
+        let voice = playback.voice
+        return ZStack {
+            Circle().stroke(.quaternary, lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(.primary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isMoving)) { _ in
+                Circle()
+                    .fill(theme.ground.color)
+                    .frame(width: 32, height: 32)
+                    .scaleEffect(isMoving ? 0.88 + voice.level * 0.16 : 1)
             }
+            Image(systemName: playback.isPlaying ? "waveform" : "play.fill")
+                .font(.system(size: 13, weight: .black))
+                .foregroundStyle(theme.ink.color)
+                .contentTransition(motion.reduceMotion ? .identity : .symbolEffect(.replace))
         }
-        .frame(height: 1)
+        .frame(width: 41, height: 41)
+        .padding(1.5)
         .accessibilityHidden(true)
     }
 }

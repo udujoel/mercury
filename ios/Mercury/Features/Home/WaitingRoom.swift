@@ -110,45 +110,68 @@ struct WaitingRoomCard: View {
     @State private var player = WaitingRoomPlayer()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MercurySpace.comfortable) {
-            HStack(spacing: MercurySpace.tight) {
-                Image(systemName: "waveform")
-                    .font(.caption)
-                Text("Nothing yet")
-                    .font(MercuryType.eyebrow)
-                    .textCase(.uppercase)
-                    .tracking(0.6)
-                Spacer(minLength: 0)
+        LowSunCard(
+            title: "Your briefing isn't ready",
+            message: "It's put together early each morning. If you're up before "
+                + "it, or last night's run didn't finish, this is what you "
+                + "get — and there should be one waiting for you shortly.",
+            phase: .waiting,
+            onRetry: onRetry)
+        .onAppear { player.start() }
+        .onDisappear { player.stop() }
+    }
+}
+
+/// Nothing to play: the sun still down, why, and a way to try again.
+///
+/// Both ways of having nothing share it. It bobs when a briefing is on its
+/// way and lies still when fetching one failed.
+struct LowSunCard: View {
+    @Environment(\.dayTheme) private var theme
+
+    let title: String
+    let message: String?
+    let phase: Sunrise.Phase
+    /// An error's title can be the server's whole sentence.
+    var titleFont = MercuryType.greeting
+    /// And its detail can be a page of HTML.
+    var messageLimit: Int?
+    let onRetry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MercurySpace.base) {
+            Text(title)
+                .font(titleFont)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let message {
+                Text(message)
+                    .font(MercuryType.cardBody)
+                    .lineLimit(messageLimit)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(MercuryColor.inkFaint.color)
 
-            Text("Your briefing isn't ready")
-                .font(MercuryType.greeting)
-                .foregroundStyle(MercuryColor.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text("It's put together early each morning. If you're up before "
-                 + "it, or last night's run didn't finish, this is what you "
-                 + "get — and there should be one waiting for you shortly.")
-                .font(MercuryType.cardBody)
-                .foregroundStyle(MercuryColor.inkMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 0) {
+                Sunrise(theme: theme, phase: phase)
+                Capsule().frame(height: ChapterProgress.height)
+            }
 
             Button(action: onRetry) {
                 Text("Try again")
-                    .font(MercuryType.cardTitle)
-                    .foregroundStyle(MercuryColor.inkOnAccent.color)
+                    .font(MercuryType.rowTitle)
+                    .foregroundStyle(theme.ground.color)
                     .frame(maxWidth: .infinity)
-                    .frame(minHeight: 50)
-                    .background(MercuryColor.accent.color, in: Capsule())
+                    .frame(minHeight: 52)
+                    .background(theme.ink.color, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.mercuryPress)
+            .accessibilityHint("Fetches today's briefing again")
+            .padding(.top, MercurySpace.snug)
         }
+        .foregroundStyle(theme.ink.color)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(MercurySpace.comfortable)
-        .mercuryCard(.raised)
-        .onAppear { player.start() }
-        .onDisappear { player.stop() }
+        .padding(MercurySpace.generous)
+        .dayCard(theme)
         .accessibilityElement(children: .contain)
     }
 }
