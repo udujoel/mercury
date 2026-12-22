@@ -28,7 +28,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -428,6 +430,131 @@ def merge_by_subject(items: list[NewsletterItem]) -> list[MergedStory]:
     return [
         MergedStory(subject=grouped[key][0].subject, items=grouped[key])
         for key in order
+    ]
+
+
+# The pairs worth a question, most alike first. Forty short claims are one
+# request, the size `verify_extracted` already sends.
+MAX_MERGE_PAIRS = 40
+# Short, because the judge's time is shared with the script's quality gates
+# and this runs before them. A stalled call may cost the merge and no more.
+MERGE_TIMEOUT_SECONDS = 5.0
+_NAME_RE = re.compile(r"\w{3,}")
+
+
+async def merge_same_event(
+    stories: list[MergedStory], provider: Any = None
+) -> list[MergedStory]:
+    """Join stories that different newsletters worded differently.
+
+    `merge_by_subject` relies on the extractor giving both the identical
+    phrase, and in four production runs it never did, so "three of your
+    newsletters led with this" could not be said (ROADMAP task 74). Shared
+    words choose which pairs to ask about and the judge decides, so no
+    similarity number has to be right.
+
+    Never raises. Without a judge the stories come back as they were: a false
+    merge puts one newsletter's name on another's story.
+    """
+    if provider is None or len(stories) < 2:
+        return stories
+
+    # Here, not at the top: `cluster_verify` pulls in the clustering stack.
+    from app.core.config import get_settings
+    from app.pipeline.cluster_verify import SAME_EVENT_RULE
+
+    settings = get_settings()
+    try:
+        pairs = _alike_pairs(stories)[:MAX_MERGE_PAIRS]
+        if not pairs:
+            return stories
+        answers = await provider.judge_claims(
+            {
+                "pairs": [
+                    {"a": _as_told(stories[a]), "b": _as_told(stories[b])}
+                    for a, b in pairs
+                ]
+            },
+            [
+                Claim(
+                    key=f"merge:{n}",
+                    instructions=(
+                        f"`pairs[{n}].a` and `pairs[{n}].b` {SAME_EVENT_RULE}"
+                    ),
+                )
+                for n in range(len(pairs))
+            ],
+            timeout=MERGE_TIMEOUT_SECONDS,
+        )
+        judged = {
+            pair: probability
+            for n, pair in enumerate(pairs)
+            if (probability := answers.get(f"merge:{n}")) is not None
+        }
+        merged = _join(stories, judged, settings.cluster_verify_threshold)
+    except Exception as exc:
+        log.warning("newsletter merge not judged (%s)", type(exc).__name__)
+        return stories
+    log.info(
+        "newsletters: %d pair(s) judged, %d subject(s) became %d",
+        len(judged),
+        len(stories),
+        len(merged),
+    )
+    return merged
+
+
+def _as_told(story: MergedStory) -> dict:
+    return {"headline": story.headline, "gist": story.items[0].gist}
+
+
+def _alike_pairs(stories: list[MergedStory]) -> list[tuple[int, int]]:
+    """Pairs from different newsletters sharing two words or more, rarest
+    words first. Two stories from one newsletter are two stories to it."""
+    words = [
+        set(_NAME_RE.findall(f"{s.subject} {s.headline}".lower())) for s in stories
+    ]
+    seen = Counter(word for own in words for word in own)
+    scored = []
+    for a, story in enumerate(stories):
+        for b in range(a + 1, len(stories)):
+            shared = words[a] & words[b]
+            if len(shared) < 2 or set(story.outlets) & set(stories[b].outlets):
+                continue
+            weight = sum(math.log(len(stories) / seen[word]) for word in shared)
+            scored.append((-weight, a, b))
+    return [(a, b) for _, a, b in sorted(scored)]
+
+
+def _join(
+    stories: list[MergedStory],
+    judged: dict[tuple[int, int], float],
+    threshold: float,
+) -> list[MergedStory]:
+    """Merge the pairs judged the same, surest first. Every pair across
+    two groups has to be judged the same: one never asked about shares no
+    wording, was past the cap, or is two stories told by one newsletter."""
+    group = {n: [n] for n in range(len(stories))}
+    for (a, b), probability in sorted(judged.items(), key=lambda row: -row[1]):
+        if probability < threshold:
+            break
+        left, right = group[a], group[b]
+        if left is right or any(
+            judged.get((min(x, y), max(x, y)), 0.0) < threshold
+            for x in left
+            for y in right
+        ):
+            continue
+        joined = sorted(left + right)
+        for n in joined:
+            group[n] = joined
+    return [
+        MergedStory(
+            subject=stories[n].subject,
+            items=[item for m in members for item in stories[m].items],
+        )
+        for n, members in group.items()
+        if members[0] == n
     ]
 
 

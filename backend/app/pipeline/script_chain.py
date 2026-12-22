@@ -1003,6 +1003,7 @@ def _distinctive_tokens(text: str) -> set[str]:
 # and the manifest ships with an empty sources list.
 _TOKEN_MATCH_RATIO = 0.6
 _MIN_TOKEN_HITS = 2
+_MIN_STRETCH_HITS = 4
 
 
 def _mentions(turn_text: str, title: str, sender: str | None = None) -> bool:
@@ -1039,6 +1040,72 @@ def _mentions(turn_text: str, title: str, sender: str | None = None) -> bool:
     return hits / len(tokens) >= _TOKEN_MATCH_RATIO
 
 
+def _story_refs(turn_index: int, story: Story) -> list[SourceRef]:
+    return [
+        SourceRef(
+            turn_index=turn_index,
+            title=member.title,
+            url=member.url,
+            source_name=member.source_name,
+            source_type=member.source_type,
+            cluster_size=story.cluster_size,
+            cluster_id=story.cluster_id,
+            item_id=member.id,
+        )
+        for member in story.members
+    ]
+
+
+def _title_share(text: str, title: str) -> float:
+    """How much of a headline's distinctive wording is in `text`, or 0 when
+    that is too little. Stricter than `_mentions`, because a whole stretch has
+    room for "court" and "ruling" to turn up apart by chance."""
+    tokens = _distinctive_tokens(title)
+    hits = sum(1 for t in tokens if re.search(rf"\b{re.escape(t)}\b", text.lower()))
+    share = hits / len(tokens) if tokens else 0.0
+    return share if hits >= _MIN_STRETCH_HITS and share >= _TOKEN_MATCH_RATIO else 0.0
+
+
+def _stories_told_across_turns(
+    turns: list[Turn], stories: list[Story], headlined: set[tuple[int, str]]
+) -> list[tuple[int, Story]]:
+    """The story each stretch of the world segment tells, where no single turn
+    gave its headline.
+
+    A story told properly is retold, so its headline's words are spread over
+    several turns. A sample briefing told four and marked two (ROADMAP task
+    75). `starts_story` bounds each stretch, and a stretch is one story, so
+    only its best match counts.
+
+    `headlined` holds the turns that matched a story's own title. Naming an
+    outlet matches every story it carried, and says nothing about which one
+    is being told.
+    """
+    known = {turn_index for turn_index, _ in headlined}
+    taken = {cluster_id for _, cluster_id in headlined}
+    starts = [
+        i for i, t in enumerate(turns) if t.starts_story and t.segment is Segment.WORLD
+    ]
+    found = []
+    for start, end in zip(starts, [*starts[1:], len(turns)], strict=False):
+        told = [i for i in range(start, end) if turns[i].segment is Segment.WORLD]
+        if known.intersection(told):
+            continue
+        text = " ".join(turns[i].text for i in told)
+        shares = [
+            max((_title_share(text, m.title) for m in story.members), default=0.0)
+            for story in stories
+        ]
+        best = max(range(len(stories)), key=shares.__getitem__, default=None)
+        # Taken is checked after the match, not before: the runner-up to a
+        # story already told is not the story being told here.
+        if best is None or not shares[best] or stories[best].cluster_id in taken:
+            continue
+        taken.add(stories[best].cluster_id)
+        found.append((start, stories[best]))
+    return found
+
+
 def _build_source_refs(
     turns: list[Turn],
     emails: list[Item],
@@ -1059,6 +1126,7 @@ def _build_source_refs(
     back into one entry.
     """
     refs: list[SourceRef] = []
+    headlined: set[tuple[int, str]] = set()
 
     for i, turn in enumerate(turns):
         for story in stories or []:
@@ -1066,19 +1134,9 @@ def _build_source_refs(
                 _mentions(turn.text, m.title, m.source_name) for m in story.members
             ):
                 continue
-            refs.extend(
-                SourceRef(
-                    turn_index=i,
-                    title=member.title,
-                    url=member.url,
-                    source_name=member.source_name,
-                    source_type=member.source_type,
-                    cluster_size=story.cluster_size,
-                    cluster_id=story.cluster_id,
-                    item_id=member.id,
-                )
-                for member in story.members
-            )
+            refs.extend(_story_refs(i, story))
+            if any(_mentions(turn.text, m.title) for m in story.members):
+                headlined.add((i, story.cluster_id))
 
         for ev in events:
             if _mentions(turn.text, ev.title):
@@ -1113,6 +1171,12 @@ def _build_source_refs(
                         item_id=em.id,
                     )
                 )
+
+    for i, story in _stories_told_across_turns(turns, stories or [], headlined):
+        # The opening turn may already carry these for naming their outlet.
+        listed = {ref.item_id for ref in refs if ref.turn_index == i}
+        refs.extend(r for r in _story_refs(i, story) if r.item_id not in listed)
+    refs.sort(key=lambda ref: ref.turn_index)
 
     if not refs and (emails or events or stories):
         # An empty trail means show notes are blank and no factual claim in

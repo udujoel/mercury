@@ -2297,6 +2297,23 @@ needing action belongs to follow_ups had lost its last word in an earlier
 edit. Mail awaiting a reply is now taken out of the inbox list, and repeating
 is something the editor pass looks for.
 
+## 2026-12-22 - joining newsletters, and marking what was told (tasks 74, 75)
+
+Both faults were code that worked in its tests and had no effect in
+production. The merge needed the extractor to give two newsletters the
+identical phrase, and it did not once in four runs. The covered mark needed a
+headline inside one turn, which is what a story stops having once the hosts
+discuss it properly, so going deeper would have made that one worse.
+
+The second live sample's script, replayed with the four stories it was given,
+now marks all four; the run itself marked three. The newsletter merge has not
+met real mail yet: there is no judge key outside production.
+
+CI failed twice the same day before a test started: the ffmpeg install hung on
+its mirror for the full five minutes, and the next run took 36 seconds. The
+briefing uses the same step and carries on without music when it fails, so
+both workflows now give up on a stalled download after 75 seconds and retry.
+
 ## Standing facts worth not rediscovering
 
 - **The Actions logs are public.** Nothing about a specific email, person or

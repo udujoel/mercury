@@ -1032,14 +1032,16 @@ listed here.
       moving the number alone trades one error for the other. Let the judge
       decide pairs in the 0.65-0.78 band before clustering is final, inside
       the existing judgment budget, starting with the highest-ranked stories.
-- [ ] 75. **Mark every story the hosts told as heard.** A sample run on
+- [x] 75. **Mark every story the hosts told as heard.** A sample run on
       22 December told three world stories and the desk marked one as covered
-      in the audio. A reference needs most of a headline's words inside one
-      turn, which a retold story rarely has. Turns now say where each story
-      starts, so match over the story's turns together.
-- [ ] 74. **The newsletter merge almost never merges.** Subjects are compared
+      in the audio. A reference needed most of a headline's words inside one
+      turn, which a retold story rarely has. A story's turns are now matched
+      together where no single turn named it.
+- [x] 74. **The newsletter merge almost never merges.** Subjects are compared
       as exact text, and in four recent runs every item stayed on its own, so
-      "three of your newsletters led with this" can't be said.
+      "three of your newsletters led with this" can't be said. Now pairs that
+      share words go to the judge (`merge_same_event`). Still to check: the
+      `subject(s) became` line on a real run.
 - [ ] 68. **Let the owner say what they care about.** `interests` and
       `followed_entities` exist in the settings model and in the ranker, but
       no screen edits them, so every run logs "no interest topics configured"
