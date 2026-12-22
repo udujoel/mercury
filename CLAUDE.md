@@ -103,12 +103,9 @@ real prompt assembly and reaches the briefing exactly once, in one segment,
 with all five sources attributed (`backend/tests/test_news_pipeline_e2e.py`).
 
 What that does not prove: whether the 0.78 similarity threshold is right.
-It has clustered live feeds four times a day since September, and #65 added
-a probe that asks a judge about the pairs it did NOT merge — but until #74
-(2026-10-11) the judgment budget had always expired before the probe ran, so
-it had judged nothing. The next week of runs is the first real evidence
-(ROADMAP task 42). The automation half of the gate — you stop opening the
-app — belongs to ADR-010/ADR-011.
+Production says it isn't: across 49 runs to 2026-12-21 a judge called 473 of
+980 near-threshold pairs the same event (ROADMAP task 67). The automation
+half of the gate — you stop opening the app — belongs to ADR-010/ADR-011.
 
 Two production failure modes found on 2026-10-11 belong next to the one
 above. GitHub Actions minutes are a production dependency: they ran out on
