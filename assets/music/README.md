@@ -27,7 +27,7 @@ produce the same eight seconds it produced yesterday.
 ## The rule that matters when these are used
 
 **Every turn's `start_ms` is an offset into the audio file.** The first host
-comes in over the last two and a half seconds of the intro, so the rest of it
+comes in over the end of the intro, once its silent tail has been trimmed, so the rest of it
 moves every turn, every chapter boundary and every story deep-link. ADR-006 named this when ElevenLabs was
 first planned, and it is why the stitcher has to treat music as a track
 element alongside the turns rather than something concatenated afterwards
@@ -45,5 +45,5 @@ that follows it. The intros and outros resolve; the interludes do not.
 ## The sting is cut from the interlude
 
 Between two stories in one segment the stitcher plays the interlude's first
-1.3 seconds, quieter and faded. No fourth recording is needed, but it does
+0.9 seconds, quieter and faded. No fourth recording is needed, but it does
 mean an interlude has to say something in its opening second.

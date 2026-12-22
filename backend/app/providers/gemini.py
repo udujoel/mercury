@@ -25,6 +25,7 @@ import asyncio
 import json
 import logging
 import random
+import re
 
 import httpx
 
@@ -139,6 +140,14 @@ def _wire_schema(schema: dict) -> dict:
     return convert(schema)
 
 
+def _is_same_model(asked: str, served: str) -> bool:
+    """The same model, or a dated or numbered build of it. Not a bare prefix:
+    `gemini-3.5-flash-lite` starts with `gemini-3.5-flash`."""
+    return (
+        re.fullmatch(re.escape(asked) + r"(-(\d|preview|exp).*)?", served) is not None
+    )
+
+
 def _takes_thinking_level(model: str) -> bool:
     """Gemini 3 and later. Those also deprecate the sampling parameters, so
     one test decides both; the 2.x line knows neither."""
@@ -248,7 +257,7 @@ class GeminiProvider:
         # story of 2 December, and nothing here would have said so.
         if (
             served != "?"
-            and not served.startswith(self._model_name)
+            and not _is_same_model(self._model_name, served)
             and not self._warned_substitution
         ):
             self._warned_substitution = True

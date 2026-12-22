@@ -504,7 +504,11 @@ _EXTRACT_SCHEMA: dict = {
 # How much of the newsletter the judgment sees per item. Not the whole
 # issue: `_best_window` finds the passage locally first, so egress stays at
 # the magnitude ADR-014 set rather than growing to the size of an inbox.
-WINDOW_CHARS = 700
+#
+# Twice what it was when a gist was one sentence. A gist of two to four draws
+# on more of the page, and a passage that misses half of it reads as
+# "unsupported", which drops a real story.
+WINDOW_CHARS = 1400
 
 _WORD_RE = re.compile(r"[a-z0-9]{4,}")
 

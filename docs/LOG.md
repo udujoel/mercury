@@ -2215,7 +2215,8 @@ versions were counted ("covered by 5 sources") and never shown, and the
 research that enriches the desk's cards ran after the script was written, so
 the hosts never saw it. A better model on that input writes better sentences
 about the same nothing. They now get most of the lead article, up to three
-other outlets' accounts, and a cited background paragraph on each world story.
+other outlets' accounts, and a cited background paragraph for each world story
+the search finds one for.
 
 **One more call for a thin segment, rather than "write more".** Asked for a
 whole briefing, a small model writes every part briefly. Asked for one
@@ -2244,8 +2245,19 @@ peaks could pass full scale and be flattened. Music sat 11 to 16 dB under the
 voices, which is why it never read as a theme. Clips are now mixed with
 headroom and the finished file is brought to about -16 LUFS. Measured offline
 on a synthetic voice: -16.2 LUFS, peak -2.2 dBFS, theme and voices within
-1 dB. Nobody has listened to that measurement, and numbers cannot say whether
-it sounds good; the ten second test still has to.
+1 dB. Numbers cannot say whether it sounds good; the ten second test still has to.
+
+**What a live sample showed that tests had not.** Test mail, real news, the
+real model and voices: 5 minutes 5 at -16.4 LUFS, every call answered by the
+model asked for with 1,700 to 9,000 thinking tokens, no voice refused. It was
+also 775 words of 1,050. The world segment sat just over the old 75% line and
+was left flat, and the reviser cut the script to 655 words, which cost every
+fix in it. The line is now 90%, and a revision keeps the draft's version of
+any segment it shrank.
+
+**The talk-over was over silence.** Review measured the real recordings: the
+default intro is an 8-second file whose sound is gone by 3.5. The tests used
+steady tones and passed. Tracks are now trimmed to what can be heard first.
 
 ## Standing facts worth not rediscovering
 

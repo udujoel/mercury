@@ -577,7 +577,7 @@ async def generate_briefing(
             ),
             made=len(turns),
         )
-        _warn_if_short(manifest, turns, world_stories, length, disabled_segments)
+        _warn_if_short(manifest, world_stories, length, disabled_segments)
         # `browsable`, not `all_stories`. The desk deliberately shows only what
         # the wider press or a newsletter carried (`digest_stories` drops
         # personal mail), so measuring it against every cluster fires on a
@@ -600,7 +600,6 @@ async def generate_briefing(
 
 def _warn_if_short(
     manifest: BriefingManifest,
-    turns: list[Any],
     world_stories: list[Story],
     length: BriefingLength,
     disabled_segments: list[str] | None,
@@ -616,7 +615,7 @@ def _warn_if_short(
     asked = scale_budget(
         LENGTH_BUDGETS[length]["words"], resolve_segments(disabled_segments)
     )
-    words = sum(len(turn.text.split()) for turn in turns)
+    words = sum(len(turn.text.split()) for turn in manifest.turns)
     if words >= asked * 0.7:
         return
     message = (

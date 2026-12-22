@@ -65,6 +65,7 @@ from app.providers.gemini import (
     GeminiAPIError,
     GeminiProvider,
     _generation_config,
+    _is_same_model,
     _wire_schema,
 )
 
@@ -245,7 +246,12 @@ async def test_the_whole_request_reaches_the_wire():
     assert config["thinkingConfig"] == {"thinkingLevel": "high"}
     assert config["responseMimeType"] == "application/json"
     assert config["responseSchema"]["type"] == "ARRAY"
-    assert {s["threshold"] for s in body["safetySettings"]} == {"BLOCK_NONE"}
+    assert {s["category"]: s["threshold"] for s in body["safetySettings"]} == {
+        "HARM_CATEGORY_HARASSMENT": "BLOCK_NONE",
+        "HARM_CATEGORY_HATE_SPEECH": "BLOCK_NONE",
+        "HARM_CATEGORY_SEXUALLY_EXPLICIT": "BLOCK_NONE",
+        "HARM_CATEGORY_DANGEROUS_CONTENT": "BLOCK_NONE",
+    }
 
 
 async def test_the_key_travels_in_a_header_and_never_in_the_url():
@@ -269,6 +275,19 @@ async def test_a_substituted_model_is_said_out_loud_once(caplog):
     exact, _ = _provider([_answer(served="gemini-3.5-flash-lite-001")])
     await exact.complete("s", "p")
     assert not [r for r in caplog.records if "different model" in r.message]
+
+
+@pytest.mark.parametrize(
+    ("asked", "served", "same"),
+    [
+        ("gemini-3.5-flash", "gemini-3.5-flash-lite", False),
+        ("gemini-3.5-flash", "gemini-3.5-flash-001", True),
+        ("gemini-3.5-flash", "gemini-3.5-flash-preview-11-2026", True),
+        ("gemini-3.5-flash", "gemini-3x5-flash", False),
+    ],
+)
+def test_a_lite_answer_is_not_the_same_model(asked, served, same):
+    assert _is_same_model(asked, served) is same
 
 
 async def test_rate_limits_are_retried_and_a_bad_request_is_not(_no_backoff):

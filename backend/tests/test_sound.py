@@ -164,6 +164,17 @@ def test_every_piece_of_music_is_brought_to_the_same_level(name):
         assert at_level or abs(piece.max_dBFS - MUSIC_PEAK_DBFS) < 0.5
 
 
+@pytest.mark.parametrize("name", ["paper", "broadsheet", "first-light"])
+def test_the_real_recordings_are_still_audible_under_the_voice(name):
+    """Steady tones hid this: every bundled track fades to nothing seconds
+    before its file ends, so the talk-over was over silence."""
+    music = load_music_set(name)
+    bed = stitch._duck(music.intro[-DUCK_MS:])
+    assert bed[:600].dBFS > stitch.VOICE_DBFS - 22
+    assert music.sting.dBFS > MUSIC_DBFS - 10
+    assert music.sting[:300].dBFS > MUSIC_DBFS - 12
+
+
 # ── Google voices ─────────────────────────────────────────────────────
 
 
@@ -205,11 +216,33 @@ async def test_one_refused_sentence_does_not_move_the_rest():
     assert used[-1] == provider.voice_a
 
 
-async def test_the_stand_in_is_not_itself_replaced(monkeypatch):
+async def test_the_stand_in_is_not_itself_replaced():
+    provider, used = _google(lambda *_: True)
+    with pytest.raises(InvalidArgument):
+        await provider.synthesize("x", provider.voice_a)
+    assert len(used) == 2
+
+
+async def test_a_refusal_after_retries_still_reaches_the_stand_in(monkeypatch):
     async def instantly(_):
         return None
 
     monkeypatch.setattr("app.providers.google_tts.asyncio.sleep", instantly)
-    provider, _ = _google(lambda *_: True)
-    with pytest.raises(InvalidArgument):
-        await provider.synthesize("x", provider.voice_a)
+    provider, used = _google(lambda *_: False)
+    answers = [RuntimeError("busy")] * 4 + [InvalidArgument("no"), None]
+
+    def synthesize(text, voice):
+        used.append(voice)
+        if (error := answers.pop(0)) is not None:
+            raise error
+        return b"audio"
+
+    provider._sync_synthesize = synthesize
+    await provider.synthesize("x", provider.voice_a)
+    assert used[-1] == "en-US-Neural2-F"
+
+
+def test_a_british_host_stays_british():
+    provider, _ = _google(lambda *_: False)
+    provider._voice_b = "en-GB-Chirp3-HD-Achird"
+    assert provider._stand_in_for(provider._voice_b) == "en-GB-Neural2-B"

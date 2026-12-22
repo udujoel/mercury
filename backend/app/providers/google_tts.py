@@ -37,7 +37,10 @@ BASE_DELAY_S = 1.5
 
 # What a Chirp 3: HD host becomes when the project cannot use that voice.
 # Host A's, then host B's, so a woman's part stays a woman's.
-_NEURAL2_STAND_INS = ("en-US-Neural2-F", "en-US-Neural2-D")
+_NEURAL2_STAND_INS = {
+    "en-US": ("en-US-Neural2-F", "en-US-Neural2-D"),
+    "en-GB": ("en-GB-Neural2-A", "en-GB-Neural2-B"),
+}
 
 # Answers that mean "not this voice", as opposed to "not right now".
 _VOICE_REFUSALS = ("InvalidArgument", "NotFound", "PermissionDenied")
@@ -62,6 +65,10 @@ def _resolve_credentials_path(raw: str) -> Path:
     if path.is_absolute():
         return path
     return (_BACKEND_ROOT / path).resolve()
+
+
+def _locale_of(voice_name: str) -> str:
+    return "-".join(voice_name.split("-")[:2])
 
 
 class GoogleTTSProvider:
@@ -99,7 +106,8 @@ class GoogleTTSProvider:
         return self._voice_b
 
     def _stand_in_for(self, voice_id: str) -> str:
-        return _NEURAL2_STAND_INS[1 if voice_id == self._voice_b else 0]
+        pair = _NEURAL2_STAND_INS.get(_locale_of(voice_id), _NEURAL2_STAND_INS["en-US"])
+        return pair[1 if voice_id == self._voice_b else 0]
 
     def _sync_synthesize(self, text: str, voice_name: str) -> bytes:
         tts = self._texttospeech
@@ -107,7 +115,7 @@ class GoogleTTSProvider:
             input=tts.SynthesisInput(text=text),
             voice=tts.VoiceSelectionParams(
                 # From the name, so an en-GB voice is not asked for in en-US.
-                language_code="-".join(voice_name.split("-")[:2]),
+                language_code=_locale_of(voice_name),
                 name=voice_name,
             ),
             audio_config=tts.AudioConfig(
@@ -127,8 +135,23 @@ class GoogleTTSProvider:
         highlighting degrades to whole-line, which is what the client
         already does for every manifest generated before timings existed.
         """
+        try:
+            return await self._synthesize_as(text, voice_id)
+        except Exception as exc:  # noqa: BLE001 - SDK raises varied types
+            if "Chirp" not in voice_id or type(exc).__name__ not in _VOICE_REFUSALS:
+                raise
+            # Per turn, not for the run. When the project cannot use the voice
+            # every turn lands here and the hosts match; when Chirp dislikes
+            # one sentence, only that turn moves.
+            stand_in = self._stand_in_for(voice_id)
+            logger.error(
+                "google refused %s for a turn (%s); using %s", voice_id, exc, stand_in
+            )
+            return await self._synthesize_as(text, stand_in)
+
+    async def _synthesize_as(self, text: str, voice: str) -> Speech:
+        """One voice, with retries. A refusal of the voice itself is final."""
         last_error: Exception | None = None
-        voice = voice_id
         for attempt in range(1, MAX_ATTEMPTS + 1):
             try:
                 # The SDK is synchronous; run it in a thread so this
@@ -138,19 +161,7 @@ class GoogleTTSProvider:
                 return Speech(audio=audio)
             except Exception as exc:  # noqa: BLE001 - SDK raises varied types
                 last_error = exc
-                if "Chirp" in voice and type(exc).__name__ in _VOICE_REFUSALS:
-                    # Per turn, not for the run. When the project cannot use
-                    # the voice every turn lands here and the hosts match;
-                    # when Chirp dislikes one sentence, only that turn moves.
-                    voice = self._stand_in_for(voice_id)
-                    logger.error(
-                        "google refused %s for a turn (%s); using %s",
-                        voice_id,
-                        exc,
-                        voice,
-                    )
-                    continue
-                if attempt == MAX_ATTEMPTS:
+                if attempt == MAX_ATTEMPTS or type(exc).__name__ in _VOICE_REFUSALS:
                     raise
                 delay = BASE_DELAY_S * (2 ** (attempt - 1)) + random.uniform(0, 0.5)
                 logger.warning(

@@ -8,6 +8,7 @@ it replaced (ROADMAP tasks 64 and 65).
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import UTC, datetime
@@ -70,6 +71,9 @@ async def test_the_hosts_see_every_outlets_version_and_the_background():
         _item("Reuters", "Bridge to close", "Lead body."),
         _item("BBC", "Bridge shut", "The unions object."),
         _item("Reuters", "Bridge follow-up", "Same outlet again."),
+        _item("BBC", "More", "BBC follow-up."),
+        _item("BBC", "More", "BBC follow-up."),
+        _item("Guardian", "Commuters", "Commuters are stranded."),
         _item("Morning Brew", "Your Tuesday", "Whole issue.", SourceType.EMAIL),
     )
 
@@ -90,6 +94,8 @@ async def test_the_hosts_see_every_outlets_version_and_the_background():
     assert "BACKGROUND: It was built in 1931." in text
     assert "history.org" in text
     assert "Same outlet again." not in text
+    assert "BBC follow-up." not in text
+    assert "Commuters are stranded." in text
     assert "Whole issue." not in text
 
 
@@ -154,7 +160,9 @@ async def test_a_thin_segment_is_replaced_where_it_stood():
         + _turns(Segment.SIGN_OFF, 10)
     )
     richer = _turns(Segment.WORLD, 400, "ABAB")
+    richer[0].text = "The rewritten opening."
     out = await _deepen(_Rewrites(richer), draft)
+    assert out[2].text == "The rewritten opening."
     assert [t.segment for t in out] == (
         [Segment.INBOX] * 2 + [Segment.WORLD] * 4 + [Segment.SIGN_OFF] * 2
     )
@@ -167,12 +175,33 @@ async def test_a_thin_segment_is_replaced_where_it_stood():
         _turns(Segment.WORLD, 60),
         _turns(Segment.WORLD, 400, "A"),
         _turns(Segment.INBOX, 400),
+        _turns(Segment.WORLD, 700),
     ],
-    ids=["failed", "shorter", "one voice", "wrong segment"],
+    ids=["failed", "shorter", "one voice", "wrong segment", "far too long"],
 )
 async def test_a_rewrite_that_does_not_help_leaves_the_draft(rewrite):
     draft = _turns(Segment.WORLD, 100)
     assert await _deepen(_Rewrites(rewrite), draft) == draft
+
+
+async def test_a_rewrite_that_drops_a_story_leaves_the_draft():
+    draft = _turns(Segment.WORLD, 100)
+    for turn in draft:
+        turn.starts_story = True
+    richer = _turns(Segment.WORLD, 400)
+    richer[0].starts_story = True
+    assert await _deepen(_Rewrites(richer), draft) == draft
+
+
+async def test_a_slow_rewrite_cannot_spend_the_run(monkeypatch):
+    monkeypatch.setattr(script_chain, "_DEEPEN_BUDGET_SECONDS", 0.01)
+
+    class Slow:
+        async def complete(self, system, prompt, **_):
+            await asyncio.sleep(5)
+
+    draft = _turns(Segment.WORLD, 100)
+    assert await _deepen(Slow(), draft) == draft
 
 
 async def test_a_segment_is_left_alone_when_long_enough_or_without_material():
@@ -197,6 +226,7 @@ def _script(words: int) -> list[Turn]:
         (400, 300, False),  # short, and shorter still
         (1000, 1000, True),
         (1500, 1400, True),  # both long, and closer
+        (1500, 1550, False),
         (1300, 1600, False),
         (900, 0, False),
     ],
@@ -204,6 +234,66 @@ def _script(words: int) -> list[Turn]:
 def test_a_revision_is_judged_against_the_draft_it_replaces(draft, revised, usable):
     new = _script(revised) if revised else []
     assert _is_usable_revision(new, _script(draft), 1000, [Segment.WORLD]) is usable
+
+
+async def test_a_revision_that_shrank_one_segment_keeps_its_other_fixes():
+    """The first live run: 655 words back for 775, and every fix lost."""
+    draft = _turns(Segment.INBOX, 100) + _turns(Segment.WORLD, 400)
+    revised = _turns(Segment.INBOX, 100) + _turns(Segment.WORLD, 200)
+    revised[0].text = revised[0].text.replace("word", "fixed")
+
+    class Editor:
+        def __init__(self):
+            self.answers = [
+                '{"issues": []}',
+                json.dumps(script_chain._turns_to_json(revised)),
+            ]
+
+        async def complete(self, system, prompt, **_):
+            self.prompt = prompt
+            return self.answers.pop(0)
+
+    editor = Editor()
+    out = await script_chain._run_critique_and_revise(
+        llm=editor,
+        draft_turns=draft,
+        source_data="s",
+        budget=1000,
+        segments=[Segment.INBOX, Segment.WORLD],
+        date="Tuesday, 22 December 2026",
+    )
+    assert out[0].text.startswith("fixed")
+    assert script_chain._word_count(out) == 500
+    assert "Never shorten the script" in editor.prompt
+
+
+async def test_an_overlong_draft_is_asked_to_come_down():
+    prompts = []
+
+    class Editor:
+        async def complete(self, system, prompt, **_):
+            prompts.append(prompt)
+            return '{"issues": []}'
+
+    await script_chain._run_critique_and_revise(
+        llm=Editor(),
+        draft_turns=_script(1700),
+        source_data="s",
+        budget=1000,
+        segments=[Segment.WORLD],
+        date="Tuesday, 22 December 2026",
+    )
+    assert "Bring it down to about 1000 words" in prompts[1]
+    assert "Never shorten" not in prompts[1]
+
+
+def test_headlines_are_only_asked_for_when_there_are_some():
+    both = [Segment.COLD_OPEN, Segment.INBOX, Segment.WORLD]
+    define = script_chain._segment_definitions
+    assert "headlines" not in define(both, {Segment.WORLD: [], Segment.INBOX: []})
+    # Switched off, but the day still had news.
+    assert "headlines" not in define([Segment.COLD_OPEN], {Segment.WORLD: ["s"]})
+    assert "coming up in world," in define(both, {Segment.WORLD: ["s"]})
 
 
 def test_the_word_plan_adds_up_whatever_is_switched_off():
@@ -217,13 +307,13 @@ def test_the_word_plan_adds_up_whatever_is_switched_off():
 
 
 def test_a_short_briefing_is_reported_only_on_a_day_with_news(caplog):
-    manifest = SimpleNamespace(duration_ms=186_500)
     news = [_story(_item("BBC", "t", "b"))]
 
     def warned(turns, stories) -> bool:
         caplog.clear()
         with caplog.at_level(logging.WARNING):
-            _warn_if_short(manifest, turns, stories, BriefingLength.STANDARD, None)
+            manifest = SimpleNamespace(duration_ms=186_500, turns=turns)
+            _warn_if_short(manifest, stories, BriefingLength.STANDARD, None)
         return any("short briefing" in r.message for r in caplog.records)
 
     assert warned(_script(400), news)

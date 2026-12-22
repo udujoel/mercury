@@ -360,7 +360,9 @@ def _exported_duration_ms(
 
 def _duck(tail: AudioSegment) -> AudioSegment:
     """The end of a piece, dropped under a voice and faded away."""
-    return tail.apply_gain(DUCK_GAIN_DB).fade_out(len(tail)) if len(tail) else tail
+    if not len(tail):
+        return tail
+    return tail.apply_gain(DUCK_GAIN_DB).fade_out(len(tail) // 2)
 
 
 def _gap_before(turn: Turn, prev: Turn) -> int:

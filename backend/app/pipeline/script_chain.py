@@ -60,6 +60,7 @@ from app.core.schemas import (
 # test modules already reference — and a fence whose name changes is a fence
 # somebody forgets to apply.
 from app.pipeline.prompts import (  # noqa: F401
+    COLD_OPEN_HEADLINES,
     CRITIQUE_PROMPT,
     DEEPEN_PROMPT,
     DRAFT_PROMPT,
@@ -526,15 +527,16 @@ def _format_stories(stories: list[Story]) -> str:
             lines.append(f"  {body}")
         # Articles only. A newsletter in the cluster is a whole issue, and its
         # first 900 characters are usually about something else.
-        others = [
-            m
-            for m in story.members
-            if m is not item
-            and m.source_type is SourceType.RSS
-            and m.source_name != item.source_name
-            and m.body.strip()
-        ]
-        for other in others[:_OTHER_BODIES]:
+        # One each, or three follow-ups from one outlet crowd out the rest.
+        others: dict[str, Item] = {}
+        for m in story.members:
+            if (
+                m.source_type is SourceType.RSS
+                and m.source_name != item.source_name
+                and m.body.strip()
+            ):
+                others.setdefault(m.source_name, m)
+        for other in list(others.values())[:_OTHER_BODIES]:
             lines.append(
                 f"  {other.source_name} reports ({other.title}): "
                 f"{_excerpt(other.body, _OTHER_BODY_CHARS)}"
@@ -865,8 +867,25 @@ def _is_usable_revision(
         return False
     if _is_within_word_budget(revised, budget):
         return True
+    # Short of the budget, a tenth is allowed for claims that were cut
+    # because nothing supported them. Over it there is no such excuse.
     before, after = _word_count(draft), _word_count(revised)
-    return after >= before * 0.9 if after < budget else after <= before * 1.1
+    return after >= before * 0.9 if after < budget else after <= before
+
+
+def _keep_fuller_segments(revised: list[Turn], draft: list[Turn]) -> list[Turn]:
+    """The revision, with the draft's version of any segment it shrank.
+
+    In the first live run of the rebuilt chain the reviser returned 655 words
+    for a 775-word script, and every fix in it was discarded because of the
+    segments it had cut.
+    """
+    out: list[Turn] = []
+    for segment in dict.fromkeys(t.segment for t in draft):
+        old = [t for t in draft if t.segment is segment]
+        new = [t for t in revised if t.segment is segment]
+        out.extend(new if _word_count(new) >= _word_count(old) * 0.9 else old)
+    return out
 
 
 # ──────────────────────────────────────────────────────────────
@@ -1102,7 +1121,9 @@ _TURN_LIST_SCHEMA = {
             "text": {"type": "string"},
             "starts_story": {"type": "boolean"},
         },
-        "required": ["speaker", "segment", "text"],
+        # `starts_story` is required so the model has to decide it: left
+        # optional it can be forgotten, and the stings go with it.
+        "required": ["speaker", "segment", "text", "starts_story"],
     },
 }
 
@@ -1156,6 +1177,21 @@ def _turn_list_schema(segments: list[Segment]) -> dict:
     schema = json.loads(json.dumps(_TURN_LIST_SCHEMA))
     schema["items"]["properties"]["segment"]["enum"] = [s.value for s in segments]
     return schema
+
+
+def _segment_definitions(segments: list[Segment], material: dict) -> str:
+    """The wanted segments' definitions, with headlines in the cold open only
+    when a segment that will run has stories to tease."""
+    teased = [s.value for s in segments if material.get(s)]
+    return "\n".join(
+        SEGMENT_DEFINITIONS[s.value]
+        + (
+            COLD_OPEN_HEADLINES.format(segments=" and ".join(teased))
+            if s is Segment.COLD_OPEN and teased
+            else ""
+        )
+        for s in segments
+    )
 
 
 def _outline_schema(segments: list[Segment]) -> dict:
@@ -1439,8 +1475,14 @@ def _turns_to_json(turns: list[Turn]) -> list[dict]:
     ]
 
 
-# A segment under this share of its words is worth one more call.
-_THIN_SHARE = 0.75
+# A segment under this share of its words is worth one more call. High,
+# because the first live run left a flat world segment at 76% alone.
+_THIN_SHARE = 0.9
+# A rewrite past this is a different fault: the listener chose the length.
+_DEEPENED_CEILING = 1.35
+# The rewrites run together and share this. A draft already exists, so a slow
+# model must not spend the job's twenty minutes here and lose it.
+_DEEPEN_BUDGET_SECONDS = 150.0
 
 
 async def _deepen_thin_segments(
@@ -1461,7 +1503,8 @@ async def _deepen_thin_segments(
     nothing is an invented one (rule 3).
 
     Always returns a usable script. A rewrite is taken only when it covers
-    the segment, keeps two voices and is actually longer.
+    the segment, keeps two voices and every story, and lands between the
+    draft's length and a little over the target.
     """
 
     async def rewrite(segment: Segment) -> list[Turn] | None:
@@ -1470,28 +1513,29 @@ async def _deepen_thin_segments(
         if not current or actual >= target * _THIN_SHARE:
             return None
         try:
-            new = await _complete_json(
-                llm=llm,
-                prompt=DEEPEN_PROMPT.format(
-                    date=date,
-                    script=json.dumps(_turns_to_json(turns)),
-                    plan=json.dumps(
-                        [
-                            s
-                            for s in outline.get("segments", [])
-                            if s.get("segment") == segment.value
-                        ]
+            async with asyncio.timeout(_DEEPEN_BUDGET_SECONDS):
+                new = await _complete_json(
+                    llm=llm,
+                    prompt=DEEPEN_PROMPT.format(
+                        date=date,
+                        script=json.dumps(_turns_to_json(turns)),
+                        plan=json.dumps(
+                            [
+                                s
+                                for s in outline.get("segments", [])
+                                if s.get("segment") == segment.value
+                            ]
+                        ),
+                        source_data=source_data,
+                        segment=segment.value,
+                        actual=actual,
+                        target=target,
                     ),
-                    source_data=source_data,
-                    segment=segment.value,
-                    actual=actual,
-                    target=target,
-                ),
-                temperature=_DRAFT_TEMPERATURE,
-                response_schema=_turn_list_schema([segment]),
-                what=f"deepen {segment.value}",
-                validate=_parse_draft_turns,
-            )
+                    temperature=_DRAFT_TEMPERATURE,
+                    response_schema=_turn_list_schema([segment]),
+                    what=f"deepen {segment.value}",
+                    validate=_parse_draft_turns,
+                )
         except Exception as exc:
             # Broad for the reason the critique pass is: the draft is already
             # a briefing, and nothing here may cost it (rule 7).
@@ -1503,12 +1547,22 @@ async def _deepen_thin_segments(
             return None
         new = [t for t in new if t.segment is segment]
         words = _word_count(new)
-        if words <= actual or len({t.speaker for t in new}) < 2:
+        stories = sum(t.starts_story for t in new)
+        had = sum(t.starts_story for t in current)
+        if (
+            not actual < words <= target * _DEEPENED_CEILING
+            or len({t.speaker for t in new}) < 2
+            or stories < had
+        ):
             logger.warning(
-                "deepening %s did not help (%d words, was %d); keeping it",
+                "deepening %s did not help (%d words of %d, was %d; %d stories, "
+                "was %d); keeping it",
                 segment.value,
                 words,
+                target,
                 actual,
+                stories,
+                had,
             )
             return None
         logger.info(
@@ -1592,7 +1646,11 @@ async def _run_critique_and_revise(
         date=date,
         script=json.dumps(draft_json),
         critique=json.dumps(critique),
-        total_words=max(budget, _word_count(draft_turns)),
+        length_rule=(
+            f"Never shorten the script. It should stay close to {budget} words."
+            if _word_count(draft_turns) <= budget
+            else f"The script is too long. Bring it down to about {budget} words."
+        ),
     )
     try:
         # Still inside the try on purpose. JSON mode can return perfectly
@@ -1621,6 +1679,9 @@ async def _run_critique_and_revise(
     except Exception as exc:
         logger.warning("revise pass failed, keeping draft: %r", exc)
         return draft_turns
+
+    if _word_count(revised_turns) < min(_word_count(draft_turns), budget * 0.8):
+        revised_turns = _keep_fuller_segments(revised_turns, draft_turns)
 
     if not _is_usable_revision(revised_turns, draft_turns, budget, segments):
         logger.warning(
@@ -2078,7 +2139,9 @@ async def _generate_script_once(
             + _follow_up_policy(_follow_up_source, limit=FOLLOW_UP_LIMIT)
         ),
         total_words=budget,
-        segment_definitions="\n".join(SEGMENT_DEFINITIONS[s.value] for s in segments),
+        segment_definitions=_segment_definitions(
+            segments, {Segment.INBOX: newsletter_stories, Segment.WORLD: stories}
+        ),
     )
     outline = await _complete_json(
         llm=llm,

@@ -448,7 +448,7 @@ async def run_chain(provider, fixture: dict) -> dict:
     revise_prompt = REVISE_PROMPT.format(
         date=spoken_date(datetime.fromisoformat(fixture["date"])),
         script=json.dumps(draft_json), critique=json.dumps(critique),
-        total_words=budget,
+        length_rule=f"It should stay close to {budget} words.",
     )
     print("--- PASS 4: revise ---")
     revised_raw = await provider.complete(

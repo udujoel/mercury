@@ -47,19 +47,27 @@ NO_MUSIC = "none"
 MUSIC_DBFS = -23.0
 MUSIC_PEAK_DBFS = -3.0
 
+# Where a piece stops being audible, relative to MUSIC_DBFS. Every track here
+# fades out over its last seconds: the default intro is 8 seconds long and
+# gone by 3.5, so measuring from the end of the FILE had the host talking over
+# silence. Everything past this is cut before any timing is worked out.
+AUDIBLE_BELOW_DB = 15.0
+_WINDOW_MS = 100
+
 # The bed: how far a piece drops when a host starts talking over it, and how
 # long it lingers there. The voice comes in OVER the end of the piece, the way
-# a radio host talks over the tail of a theme.
-DUCK_MS = 2500
-DUCK_GAIN_DB = -11.0
+# a radio host talks over the tail of a theme. The recording is already fading
+# there, so the drop is small.
+DUCK_MS = 1800
+DUCK_GAIN_DB = -6.0
 
 # The interlude's tail carries under the next voice for this long.
-INTERLUDE_TAIL_MS = 900
+INTERLUDE_TAIL_MS = 400
 
 # Between two stories inside a segment: the interlude's opening, quieter and
 # faded. Short enough to read as a page turning and not as a chapter ending.
-STING_MS = 1300
-STING_TAIL_MS = 500
+STING_MS = 900
+STING_TAIL_MS = 300
 STING_GAIN_DB = -4.0
 
 
@@ -84,8 +92,10 @@ class MusicSet:
         set needs no fourth recording."""
         if self.interlude is None:
             return None
-        cut = self.interlude[:STING_MS].apply_gain(STING_GAIN_DB)
-        return cut.fade_out(min(len(cut), STING_MS // 2))
+        # Levelled again: one set's interlude swells from nothing, and its
+        # opening second is far quieter than the piece as a whole.
+        cut = _at_level(self.interlude[:STING_MS]).apply_gain(STING_GAIN_DB)
+        return cut.fade_out(len(cut) // 2)
 
     @property
     def is_silent(self) -> bool:
@@ -177,7 +187,18 @@ def _load(path: Path) -> AudioSegment | None:
         # failing the run over it is not.
         log.error("could not decode music at %s; skipping it", path, exc_info=True)
         return None
-    return _at_level(clip)
+    return _at_level(_audible(clip))
+
+
+def _audible(clip: AudioSegment) -> AudioSegment:
+    """The clip without the near-silence at either end."""
+    floor = clip.dBFS - AUDIBLE_BELOW_DB
+    loud = [
+        at
+        for at in range(0, len(clip), _WINDOW_MS)
+        if clip[at : at + _WINDOW_MS].dBFS > floor
+    ]
+    return clip[loud[0] : loud[-1] + _WINDOW_MS] if loud else clip
 
 
 def _at_level(clip: AudioSegment) -> AudioSegment:

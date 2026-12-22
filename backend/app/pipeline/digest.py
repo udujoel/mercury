@@ -597,22 +597,20 @@ async def research_background(
     subject line: rule 5 keeps the inbox out of a search engine. A provider
     with no `background` answers with its ordinary research.
     """
-    titles = {
-        story.cluster_id: next(
-            (m.title for m in story.members if m.source_type is SourceType.RSS), ""
-        )
+    titles = [
+        next((m.title for m in story.members if m.source_type is SourceType.RSS), "")
         for story in stories
-    }
+    ]
     found = await research_ranked(
-        {t: 1 for t in titles.values() if t},
+        {t: 1 for t in titles if t},
         provider,
         max_subjects=len(stories),
         budget_seconds=BACKGROUND_BUDGET_SECONDS,
         ask=getattr(provider, "background", None),
     )
     return [
-        story.model_copy(update={"research": found.get(titles[story.cluster_id])})
-        for story in stories
+        story.model_copy(update={"research": found.get(title)})
+        for story, title in zip(stories, titles, strict=True)
     ]
 
 
