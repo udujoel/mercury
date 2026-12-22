@@ -21,6 +21,7 @@ import logging
 import math
 
 from app.core.config import get_settings
+from app.core.log_labels import log_label
 from app.core.providers import EmbeddingProvider
 from app.core.schemas import Item, Story
 from app.pipeline.clustering import _singleton, cluster_items
@@ -94,8 +95,8 @@ async def build_stories(
         # already handled: it passes through as an unclustered singleton.
         if not _is_usable_vector(vector):
             log.warning(
-                "unusable embedding for item %r; passing it through " "unclustered",
-                item.title[:60],
+                "unusable embedding for item %s; passing it through " "unclustered",
+                log_label(item, 60),
             )
             item.embedding = None
             continue

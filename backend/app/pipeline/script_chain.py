@@ -2163,6 +2163,14 @@ async def _generate_script_once(
         emails=(
             _fence_untrusted(_format_emails(other_mail))
             + _inbox_policy(aggregated_email_count)
+            # Without this an inbox of nothing but owed mail reads as empty,
+            # and the hosts say so just before listing who is waiting.
+            + (
+                f"\n\n{len(told_in_follow_ups)} more are told in follow_ups. "
+                "Do not call the inbox empty."
+                if told_in_follow_ups
+                else ""
+            )
         ),
         n_stories=len(stories),
         # Fenced: article bodies are third-party text from feeds anyone can

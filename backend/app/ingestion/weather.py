@@ -142,8 +142,13 @@ async def fetch_weather(
         else:
             data = await _fetch_live(lat, lon)
         return _response_to_weather(data)
-    except Exception:
+    except Exception as exc:
+        # The type and status only. The message and traceback carry the request
+        # URL, which is the owner's coordinates, and the log is public.
+        status = getattr(getattr(exc, "response", None), "status_code", None)
         logger.warning(
-            "weather fetch failed; briefing will ship without it", exc_info=True
+            "weather fetch failed (%s%s); briefing will ship without it",
+            type(exc).__name__,
+            f" {status}" if status else "",
         )
         return None

@@ -224,6 +224,7 @@ async def test_an_email_awaiting_a_reply_is_told_in_one_segment():
     assert "Q3 budget review" not in inbox
     assert "Lunch menu" in inbox
     assert "(1 items)" in inbox
+    assert "2 more are told in follow_ups. Do not call the inbox empty." in inbox
     # Moved, not lost: its text and the rest of its thread go along.
     assert "body of a" in follow_ups
     assert "body of b" in follow_ups
