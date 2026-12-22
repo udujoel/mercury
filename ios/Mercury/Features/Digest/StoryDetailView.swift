@@ -93,7 +93,7 @@ struct StoryDetailView: View {
         Color.clear
             .frame(maxWidth: .infinity)
             .frame(height: story.imageURL == nil ? 140 : 280)
-            .overlay { StoryImage(url: story.imageURL) }
+            .overlay { StoryImage(url: story.imageURL, isVivid: true) }
             .clipped()
             .overlay(alignment: .bottom) {
                 Rectangle()

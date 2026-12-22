@@ -105,48 +105,45 @@ final class WaitingRoomPlayer {
 
 /// The card itself: what is happening, and a way to try again.
 struct WaitingRoomCard: View {
+    @Environment(\.dayTheme) private var theme
+
     let onRetry: () -> Void
 
     @State private var player = WaitingRoomPlayer()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MercurySpace.comfortable) {
-            HStack(spacing: MercurySpace.tight) {
-                Image(systemName: "waveform")
-                    .font(.caption)
-                Text("Nothing yet")
-                    .font(MercuryType.eyebrow)
-                    .textCase(.uppercase)
-                    .tracking(0.6)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(MercuryColor.inkFaint.color)
-
+        VStack(alignment: .leading, spacing: MercurySpace.base) {
             Text("Your briefing isn't ready")
                 .font(MercuryType.greeting)
-                .foregroundStyle(MercuryColor.ink.color)
                 .fixedSize(horizontal: false, vertical: true)
 
             Text("It's put together early each morning. If you're up before "
                  + "it, or last night's run didn't finish, this is what you "
                  + "get — and there should be one waiting for you shortly.")
                 .font(MercuryType.cardBody)
-                .foregroundStyle(MercuryColor.inkMuted.color)
                 .fixedSize(horizontal: false, vertical: true)
+
+            // Still down, and bobbing.
+            VStack(spacing: 0) {
+                Sunrise(theme: theme, phase: .waiting)
+                Capsule().frame(height: ChapterProgress.height)
+            }
 
             Button(action: onRetry) {
                 Text("Try again")
-                    .font(MercuryType.cardTitle)
-                    .foregroundStyle(MercuryColor.inkOnAccent.color)
+                    .font(MercuryType.rowTitle)
+                    .foregroundStyle(theme.ground.color)
                     .frame(maxWidth: .infinity)
-                    .frame(minHeight: 50)
-                    .background(MercuryColor.accent.color, in: Capsule())
+                    .frame(minHeight: 52)
+                    .background(theme.ink.color, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.mercuryPress)
+            .padding(.top, MercurySpace.snug)
         }
+        .foregroundStyle(theme.ink.color)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(MercurySpace.comfortable)
-        .mercuryCard(.raised)
+        .padding(MercurySpace.generous)
+        .dayCard(theme)
         .onAppear { player.start() }
         .onDisappear { player.stop() }
         .accessibilityElement(children: .contain)

@@ -3,9 +3,12 @@ import SwiftUI
 /// One rule, and every screen follows it:
 ///
 /// **Anything a host says is set in the serif. Anything the app says is set in
-/// SF.** The greeting and the transcript are speech. Chapter tabs, timecodes,
+/// SF.** The transcript is speech. Chapter tabs, timecodes,
 /// labels and counts are the app talking. Two voices, two typefaces, and a
 /// reader can tell which is which without being told.
+///
+/// SF has a loud setting. Titles and buttons are SF Rounded and heavy
+/// (`displayTokenNames`); everything you read stays plain.
 ///
 /// Every token below uses a *text-style* overload — `.system(.title2, …)` —
 /// rather than a point size. Before ADR-012 every font in the app was a fixed
@@ -21,9 +24,6 @@ enum MercuryType {
 
     // MARK: - Voice — what the hosts say
 
-    /// The morning greeting. The one piece of type that is allowed to be big.
-    static let greeting = Font.system(.largeTitle, design: .serif, weight: .light)
-
     /// Player Zone 1: the sentence currently being spoken.
     ///
     /// Serif, because it is speech. PRD 3.4 specified 26pt medium sans, centred;
@@ -37,6 +37,13 @@ enum MercuryType {
 
     // MARK: - Interface — what the app says
 
+    /// The biggest type in the app: the greeting, the briefing's name, the
+    /// first line of an onboarding screen.
+    ///
+    /// It was a light serif, on the reasoning that a greeting is speech. The
+    /// app says it, not a host, and light serif was the quietest way to open.
+    static let greeting = Font.system(.largeTitle, design: .rounded, weight: .heavy)
+
     /// A story's headline, on the detail page and the desk's lead card.
     ///
     /// Bold SF, not the serif. Both places used to borrow `greeting`, which
@@ -45,18 +52,18 @@ enum MercuryType {
     /// story on the desk read like something said aloud. Particle sets its
     /// headlines heavy and sans for the same reason — the weight is what
     /// tells you this is the thing to read first.
-    static let headline = Font.system(.title2, design: .default, weight: .bold)
+    static let headline = Font.system(.title2, design: .rounded, weight: .heavy)
 
     /// A section's title on Home: "Today's desk", "The newsletters".
     ///
     /// These were 11pt all-caps eyebrows, quieter than the rows beneath them,
     /// so a long page had nothing to scan by. The eyebrow stays for labels
     /// inside a page or a card.
-    static let sectionTitle = Font.system(.title2, design: .default, weight: .bold)
+    static let sectionTitle = Font.system(.title2, design: .rounded, weight: .heavy)
 
     /// A headline in a list. One step under `cardTitle`, so the lead story
     /// is visibly the lead and not just the one with the bigger picture.
-    static let rowTitle = Font.system(.headline, design: .default, weight: .semibold)
+    static let rowTitle = Font.system(.headline, design: .rounded, weight: .bold)
 
     /// Long-form reading on a story page — the summary points and why it
     /// matters. One step up from `cardBody`, because this is the screen
@@ -70,7 +77,7 @@ enum MercuryType {
     static let cardBody = Font.system(.subheadline, design: .default, weight: .regular)
 
     /// Chapter tabs, buttons, anything that is a control's label.
-    static let chapterTab = Font.system(.footnote, design: .default, weight: .semibold)
+    static let chapterTab = Font.system(.subheadline, design: .rounded, weight: .bold)
 
     /// Bylines, source names, the quiet line under a heading.
     static let caption = Font.system(.caption, design: .default, weight: .regular)
@@ -110,16 +117,16 @@ extension MercuryType {
     /// text-style one, which is exactly the regression worth catching.
     static let dynamicTypeContract: [(name: String, font: Font, style: Font.TextStyle,
                                       design: Font.Design, weight: Font.Weight, tabular: Bool)] = [
-        ("greeting",      greeting,      .largeTitle,  .serif,   .light,    false),
+        ("greeting",      greeting,      .largeTitle,  .rounded, .heavy,    false),
         ("transcript",    transcript,    .title2,      .serif,   .regular,  false),
         ("quote",         quote,         .body,        .serif,   .regular,  false),
-        ("headline",      headline,      .title2,      .default, .bold,     false),
-        ("sectionTitle",  sectionTitle,  .title2,      .default, .bold,     false),
-        ("rowTitle",      rowTitle,      .headline,    .default, .semibold, false),
+        ("headline",      headline,      .title2,      .rounded, .heavy,    false),
+        ("sectionTitle",  sectionTitle,  .title2,      .rounded, .heavy,    false),
+        ("rowTitle",      rowTitle,      .headline,    .rounded, .bold,     false),
         ("reading",       reading,       .body,        .default, .regular,  false),
         ("cardTitle",     cardTitle,     .title3,      .default, .semibold, false),
         ("cardBody",      cardBody,      .subheadline, .default, .regular,  false),
-        ("chapterTab",    chapterTab,    .footnote,    .default, .semibold, false),
+        ("chapterTab",    chapterTab,    .subheadline, .rounded, .bold,     false),
         ("caption",       caption,       .caption,     .default, .regular,  false),
         ("eyebrow",       eyebrow,       .caption2,    .default, .semibold, false),
         ("timecode",      timecode,      .footnote,    .default, .regular,  true),
@@ -129,5 +136,11 @@ extension MercuryType {
 
     /// Tokens whose voice is the hosts', not the app's. The serif/sans split is
     /// the one rule every other screen has to follow, so it is worth a test.
-    static let voiceTokenNames: Set<String> = ["greeting", "transcript", "quote"]
+    static let voiceTokenNames: Set<String> = ["transcript", "quote"]
+
+    /// The app's loud tokens, set in SF Rounded: names of things and buttons,
+    /// never anything longer than a headline.
+    static let displayTokenNames: Set<String> = [
+        "greeting", "headline", "sectionTitle", "rowTitle", "chapterTab",
+    ]
 }

@@ -10,7 +10,7 @@ import SwiftUI
 ///
 /// Two decisions here each replace something that was wrong.
 ///
-/// **1. FNV-1a, not `Hasher`.** `AmbientBackground` derived its hue from
+/// **1. FNV-1a, not `Hasher`.** `AmbientBackground` (since removed) derived its hue from
 /// `Hasher().combine(seed)`. Swift seeds `Hasher` randomly per process, so its
 /// docstring's promise — "same title always produces the same visual identity"
 /// — held only until you killed the app. Measured, three launches of the

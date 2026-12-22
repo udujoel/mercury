@@ -614,6 +614,31 @@ loosen:
 - The sunrise that stands in for a missing picture follows the appearance.
   The app icon and the lock screen keep the fixed paper and burgundy.
 
+### Second amendment, 2026-12-22: bold and playful
+
+Du's brief after the polish above: "I want it to look bold and sleek but not
+complex-looking. needs to have the fun, playful feel and animation." That is a
+change of character, so this replaces parts of the register rather than
+loosening them. What stands: paper for anything you read, the serif for the
+hosts' words, one colour a day. What changes:
+
+- **The day's colour is used at full strength, on large shapes.** `DayTheme`
+  holds seven grounds with a measured ink and a sun for each. `DawnPalette`'s
+  accent remains for small text and small controls on paper, because the
+  luminance text needs is exactly what makes a large orange look brown. The
+  page wash (`AmbientBackground`) goes: a tint nobody noticed.
+- **One loud thing to a screen.** On Home it is the briefing card, in the
+  player it is the stage. Everything round them is quieter than before, which
+  is how this stays simple: the player lost its caption, its ribbon of
+  chapters and its privacy note to one title that is also a menu.
+- **The app speaks in SF Rounded, heavy.** The greeting is no longer serif.
+- **Things move because of something.** The sun and the hosts follow the
+  measured loudness of the audio (`VoiceMeter`), not a loop. Springs overshoot.
+  Under Reduce Motion positions still change, since they say what is playing,
+  and everything continuous stops.
+- **The colour is that of the day the briefing is for**, read from its id, so
+  the week in the calendar strip shows each day in the colour its card turns.
+
 ## ADR-013 — The digest is a sibling of the manifest, and the desk is bigger than the edit
 
 **Status:** accepted

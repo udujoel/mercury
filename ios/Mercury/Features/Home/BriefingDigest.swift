@@ -19,7 +19,7 @@ enum BriefingDigest {
         /// The segment id — `calendar`, `inbox`, `world`, `weather`.
         let id: String
         /// The label the BACKEND gave this segment. Not a client constant:
-        /// the chapter ribbon in the player reads the same field, and the two
+        /// the chapter menu in the player reads the same field, and the two
         /// screens naming the same audio differently is a bug waiting to
         /// happen the first time a segment is renamed server-side.
         let label: String

@@ -97,6 +97,9 @@ enum CalendarStrip {
 
 /// The strip itself.
 struct CalendarStripView: View {
+    @Environment(\.mercuryMotion) private var motion
+    @Namespace private var selection
+
     let days: [CalendarStrip.Day]
     let selectedDay: String?
     let onSelect: (CalendarStrip.Day) -> Void
@@ -108,6 +111,8 @@ struct CalendarStripView: View {
                     .frame(maxWidth: .infinity)
             }
         }
+        .animation(motion.resolve(MercuryMotion.bounce), value: selectedDay)
+        .sensoryFeedback(.selection, trigger: selectedDay)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("The last seven days")
     }
@@ -115,16 +120,17 @@ struct CalendarStripView: View {
     @ViewBuilder
     private func dayCell(_ day: CalendarStrip.Day) -> some View {
         let selected = day.id == selectedDay
+        // Its own colour, which is the colour the card above turns.
+        let theme = DayTheme.theme(briefingId: day.id)
         let content = VStack(spacing: MercurySpace.tight) {
             Text(CalendarStrip.initial(for: day.date))
                 .font(MercuryType.eyebrow)
-                .foregroundStyle(MercuryColor.inkFaint.color)
+                .foregroundStyle(MercuryColor.inkMuted.color)
             Text("\(Calendar.autoupdatingCurrent.component(.day, from: day.date))")
-                .font(MercuryType.cardBody.monospacedDigit())
-                .fontWeight(selected ? .semibold : .regular)
+                .font(MercuryType.rowTitle.monospacedDigit())
                 .foregroundStyle(
                     day.hasBriefing
-                        ? (selected ? MercuryColor.inkOnAccent.color
+                        ? (selected ? theme.ink.color
                                     : MercuryColor.ink.color)
                         // Drawn, not hidden. An empty day is information.
                         : MercuryColor.inkFaint.color)
@@ -132,10 +138,11 @@ struct CalendarStripView: View {
                 // number was wider than it and every date read "…".
                 .lineLimit(1)
                 .minimumScaleFactor(0.4)
-                .frame(width: 36, height: 36)
+                .frame(width: 42, height: 42)
                 .background {
                     if selected {
-                        Circle().fill(MercuryColor.accent.color)
+                        Circle().fill(theme.ground.color)
+                            .matchedGeometryEffect(id: "selected", in: selection)
                     } else if day.isToday {
                         Circle().strokeBorder(
                             MercuryColor.hairline.color, lineWidth: 1)

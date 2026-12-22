@@ -89,7 +89,7 @@ enum MercuryColor {
     /// this layer was first drafted with (`#8A8B96` / `#77777F`) measured
     /// 3.24:1 and 3.90:1 — under AA body, the same defect as the
     /// `white.opacity(0.45)` tertiary they replaced. The second pair cleared AA
-    /// unwashed but sat so close to the line that `AmbientBackground`'s tint
+    /// unwashed but sat so close to the line that the page wash of the time
     /// pushed them back under it: `ContrastTests` measured 4.28:1 over a washed
     /// ground. A token whose legibility depends on nothing else being drawn
     /// underneath it is under-specified, so this pair is set far enough out to
@@ -113,14 +113,14 @@ enum MercuryColor {
     // MARK: - Geometry
 
     /// Card corner radius. 28 came from PRD 3.3's Huxe-derived deck; the
-    /// first editorial pass went to 20. 24 since the 2026-12 polish: sections
-    /// are grouped in cards now, and beside the system's own rounder iOS 26
-    /// chrome a 20pt corner read as the older of the two.
-    static let cardCornerRadius: CGFloat = 24
+    /// first editorial pass went to 20. 24 in the 2026-12 polish; 30
+    /// with the bolder look (ADR-012's second amendment), where the cards are
+    /// large blocks of colour and the shapes on them are circles.
+    static let cardCornerRadius: CGFloat = 30
 
     /// Pictures: a thumbnail in a row. Tighter than a card, because the same
     /// radius on an 80pt square is most of the way to a circle.
-    static let thumbnailCornerRadius: CGFloat = 14
+    static let thumbnailCornerRadius: CGFloat = 20
 
     // MARK: - Testing seam
 
@@ -202,11 +202,6 @@ enum MercuryColor {
     //   cards go identical until task 2 drops the distinction. That is the
     //   intended end state — one edition, one colour — not a bug to work
     //   around by reintroducing four hues.
-    //
-    // `AmbientBackground(family:)` is also superseded, at Home/BriefingCard:11,
-    // Home/CalendarCard:18, Home/InboxCard:18, Home/WeatherCard:6 and
-    // Player/TranscriptView:13. It still compiles and resolves through the
-    // day's anchor; pass only a seed, or drop it.
     //
     // Not a rename, and the reason task 2 is a rewrite rather than a migration:
     // `CardDeck.swift` carries `.shadow(color: .black.opacity(0.5))` on a black

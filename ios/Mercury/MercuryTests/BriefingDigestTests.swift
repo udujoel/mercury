@@ -278,7 +278,7 @@ final class BriefingDigestTests: XCTestCase {
 
     func testLabelsComeFromTheManifestNotFromTheClient() {
         // If the backend renames a segment, Home follows. Hardcoding
-        // "Your day" here would make the row and the chapter ribbon in the
+        // "Your day" here would make the row and the chapter menu in the
         // player disagree about what the same audio is called.
         let rows = BriefingDigest.rows(for: manifest(
             segments: [BriefingSegment(id: "calendar", label: "Today's diary", startMs: 0)],

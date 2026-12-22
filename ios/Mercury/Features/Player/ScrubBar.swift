@@ -11,6 +11,8 @@ struct ScrubBar: View {
 
     let positionMs: Int
     let durationMs: Int
+    /// Where each chapter begins, marked as a gap in the bar.
+    var chapterStartsMs: [Int] = []
     /// False until there is audio in the engine. Defaulted so the preview and
     /// every existing call site keep working unchanged.
     var isEnabled: Bool = true
@@ -28,10 +30,18 @@ struct ScrubBar: View {
         PlayerTransport.progress(positionMs: shownMs, durationMs: durationMs)
     }
 
+    /// The chapter under the finger, for the click as it crosses into another.
+    private var draggedChapter: Int? {
+        draggingMs.map { ms in chapterStartsMs.filter { $0 <= ms }.count }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             track
             timecodes
+        }
+        .sensoryFeedback(trigger: draggedChapter) { old, new in
+            old != nil && new != nil ? .selection : nil
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Playback position")
@@ -41,7 +51,7 @@ struct ScrubBar: View {
         )
         // Swipe up/down on the scrubber moves by the same 15 seconds the skip
         // buttons do, so a VoiceOver user has a way to move through the
-        // briefing that does not require hitting a 6pt line.
+        // briefing that does not require hitting an 8pt line.
         .accessibilityAdjustableAction { direction in
             let delta = direction == .increment
                 ? PlayerTransport.skipInterval
@@ -57,13 +67,20 @@ struct ScrubBar: View {
             let width = proxy.size.width
             // One solid bar that thickens under the finger, with no handle.
             // The handle was 10pt on a 2pt line, and a finger covers it.
-            let thickness: CGFloat = draggingMs == nil ? 6 : 12
+            let thickness: CGFloat = draggingMs == nil ? 8 : 16
             ZStack(alignment: .leading) {
                 Rectangle()
                     .fill(MercuryColor.inkFaint.color.opacity(0.28))
                 Rectangle()
-                    .fill(MercuryColor.accent.color)
+                    .fill(MercuryColor.ink.color)
                     .frame(width: max(width * progress, 0))
+                ForEach(chapterStartsMs.filter { $0 > 0 && $0 < durationMs }, id: \.self) { ms in
+                    Rectangle()
+                        .fill(MercuryColor.surface.color)
+                        .frame(width: 3)
+                        .offset(x: width * PlayerTransport.progress(
+                            positionMs: ms, durationMs: durationMs) - 1.5)
+                }
             }
             .frame(height: thickness)
             .clipShape(Capsule())
@@ -75,7 +92,7 @@ struct ScrubBar: View {
             .contentShape(Rectangle())
             .gesture(
                 // `minimumDistance: 0` so a tap anywhere on the line seeks
-                // there, which is what a 6pt target needs to be usable at all.
+                // there, which is what an 8pt target needs to be usable at all.
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         draggingMs = PlayerTransport.seekTarget(
@@ -97,7 +114,7 @@ struct ScrubBar: View {
             .disabled(!isEnabled)
             .opacity(isEnabled ? 1 : 0.4)
         }
-        // The line is 6pt; the gesture area is 44. A hairline you cannot hit
+        // The line is 8pt; the gesture area is 44. A hairline you cannot hit
         // is decoration.
         .frame(height: 44)
     }
@@ -116,7 +133,8 @@ struct ScrubBar: View {
 }
 
 #Preview {
-    ScrubBar(positionMs: 134_000, durationMs: 360_000, onSeek: { _ in })
+    ScrubBar(positionMs: 134_000, durationMs: 360_000,
+             chapterStartsMs: [0, 20_000, 60_000, 150_000], onSeek: { _ in })
         .padding()
         .background(MercuryColor.surface.color)
 }

@@ -2202,6 +2202,24 @@ wrong in both directions, and no single number fixes that.
 monthly quota reset, then ran out. "401 on every run" (task 56) is true for
 about three weeks in four.
 
+## 2026-12-22 - a bolder look, a few hours after the polite one
+
+The first UI round was asked for again on the day it merged, in stronger
+words. The polish had tuned every surface and changed
+the character of none of them, so on a phone it looked like the same app. A
+request for "more modern" was read as finish when it meant personality; a
+preview picture before the work would have settled that in one message, and
+this time one was sent first.
+
+Two things from drawing the preview that the code does not show:
+
+- The first version dimmed the day colours for dark mode, as every other token
+  does. Yellow, coral and orange turned to mud. They are the same in both
+  appearances now, and that is safe because they are never a whole page.
+- `installTap` ignores the buffer size it is asked for and delivers about ten
+  buffers a second. Driving a shape straight from it stutters, so the meter
+  eases between readings by elapsed time.
+
 ## Standing facts worth not rediscovering
 
 - **The Worker has no CI deploy.** Merging is not shipping. A route on `main`

@@ -68,6 +68,9 @@ final class PlaybackCoordinator {
 
     private var lastPersistedMs = 0
 
+    /// How loud the hosts are right now, for the shapes that move with them.
+    @ObservationIgnored let voice = VoiceMeter()
+
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private let timePitch = AVAudioUnitTimePitch()
@@ -865,11 +868,16 @@ final class PlaybackCoordinator {
         link.preferredFramesPerSecond = 20
         link.add(to: .main, forMode: .common)
         displayLink = link
+        // With the display link, so the meter runs exactly while audio does
+        // and the one-tap-per-bus rule is kept by the guard above.
+        voice.attach(to: engine.mainMixerNode)
     }
 
     private func stopTicking() {
+        guard displayLink != nil else { return }
         displayLink?.invalidate()
         displayLink = nil
+        voice.detach(from: engine.mainMixerNode)
     }
 
     fileprivate func tick() {

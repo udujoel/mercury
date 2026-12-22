@@ -1,27 +1,115 @@
 import SwiftUI
 
-/// The player. The transcript is the page; everything else is a margin note.
+/// The player: the two hosts on a stage in the day's colour, and a sheet of
+/// paper in front of it with what they are saying.
 ///
-/// What it was missing, all of which the app already had the data for:
-/// elapsed time, duration, a scrubber, and skip. `positionMs` came off the
-/// coordinator twenty times a second and was rendered nowhere;
-/// `manifest.durationMs` was decoded and never read by any view. It also
-/// carried a `Button(action: {})` labelled Share, which did nothing at all
-/// when tapped — see the note on `privacyLine` for why that is deleted rather
-/// than turned into a `ShareLink`.
+/// The stage is the only decoration. It used to be a wash of colour behind
+/// everything, with a caption, a ribbon of chapters and a privacy note stacked
+/// round the controls; the caption and the ribbon are one title now, which is
+/// also the menu of chapters, and the note is on Show notes.
 struct PlayerView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dayTheme) private var theme
 
-    /// Under full strength on purpose. The second host's name is set in the
-    /// accent, and over a full wash of its own hue it measures 4.48:1 on
-    /// paper, just under AA. `ContrastTests` holds this value to 4.5.
-    nonisolated static let washIntensity = 0.6
+    private static let sheetCorner: CGFloat = 36
 
     var body: some View {
         let playback = appState.playback
         let manifest = appState.manifest
 
-        VStack(spacing: 0) {
+        GeometryReader { proxy in
+            VStack(spacing: 0) {
+                HostsStage(
+                    theme: theme,
+                    speaking: TranscriptScript.hostIndex(
+                        of: playback.currentTurn, in: manifest?.renderedTurns ?? []),
+                    isPlaying: playback.isPlaying,
+                    level: { [voice = playback.voice] in voice.level }
+                )
+                .frame(height: stageHeight(in: proxy.size.height))
+                .mercuryGutter()
+
+                sheet
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background {
+                        UnevenRoundedRectangle(topLeadingRadius: Self.sheetCorner,
+                                               topTrailingRadius: Self.sheetCorner,
+                                               style: .continuous)
+                            .fill(MercuryColor.surface.color)
+                            .ignoresSafeArea(edges: .bottom)
+                    }
+            }
+        }
+        .background(theme.ground.color.ignoresSafeArea())
+        // The bar is part of the stage, and its text has to follow the
+        // stage's colour rather than the phone's appearance.
+        .toolbarBackground(theme.ground.color, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(theme.chrome, for: .navigationBar)
+        // Only while it plays: a chapter that changes because you chose it is
+        // answered by the sound.
+        .sensoryFeedback(trigger: playback.currentSegment?.id) { old, _ in
+            playback.isPlaying && old != nil ? .impact(flexibility: .soft) : nil
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) { masthead }
+            if let manifest, !manifest.sources.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        ShowNotesView(manifest: manifest,
+                                      onSeek: { ms in
+                                          Task { await appState.play(fromMs: ms) }
+                                      })
+                    } label: {
+                        Image(systemName: "list.bullet.rectangle")
+                            .foregroundStyle(theme.ink.color)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Show notes")
+                    .accessibilityHint("Lists every source this briefing used")
+                    // Every entry deep-links into the audio, so it carries
+                    // the same hazard as the chapter menu: with nothing
+                    // loaded, an offset from a restored briefing would be
+                    // applied to today's.
+                    .disabled(!appState.isPlaybackCurrent)
+                }
+            }
+        }
+    }
+
+    /// Smaller where the words need the room.
+    private func stageHeight(in height: CGFloat) -> CGFloat {
+        typeSize.isAccessibilitySize ? 84 : min(max(height * 0.24, 96), 200)
+    }
+
+    private var sheet: some View {
+        let playback = appState.playback
+        let manifest = appState.manifest
+        let segments = manifest?.segments ?? []
+
+        return VStack(spacing: 0) {
+            ChapterMenu(
+                segments: segments,
+                // Before anything has played, the first one rather than a
+                // gap where the title will be.
+                activeID: playback.currentSegment?.id ?? segments.first?.id,
+                isEnabled: appState.isPlaybackCurrent,
+                // Plays rather than merely seeking: choosing a chapter is a
+                // request to hear that chapter.
+                onSelect: { segment in
+                    Task { await appState.play(fromMs: segment.startMs) }
+                }
+            )
+            // Its inputs change a few times in a briefing and this body runs
+            // twenty times a second. Rebuilt that often, an open menu
+            // flickers.
+            .equatable()
+            .mercuryGutter()
+            .padding(.top, MercurySpace.gutter)
+
             TranscriptView(
                 // `renderedTurns`, not `turns`. A turn whose TTS failed keeps
                 // sentinel timings and is excluded from the audio, so showing
@@ -38,8 +126,7 @@ struct PlayerView: View {
             )
             .frame(maxHeight: .infinity)
             // The script fades out at both ends. It used to be cut through
-            // the middle of a line, directly against the caption below, and a
-            // rule was needed to say where one stopped.
+            // the middle of a line, directly against what is below it.
             .mask {
                 VStack(spacing: 0) {
                     LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
@@ -50,24 +137,14 @@ struct PlayerView: View {
                 }
             }
 
-            VStack(spacing: MercurySpace.comfortable) {
-                // Where you are, centred, directly under the script — the
-                // place the eye leaves the text.
-                SegmentIndicator(
-                    label: playback.currentSegment?.label,
-                    position: TranscriptScript.position(
-                        ofSegment: playback.currentSegment?.id,
-                        in: manifest?.segments ?? []
-                    )
-                )
-
+            VStack(spacing: MercurySpace.snug) {
                 ScrubBar(
                     positionMs: playback.positionMs,
                     durationMs: manifest?.durationMs ?? 0,
+                    chapterStartsMs: segments.map(\.startMs),
                     isEnabled: appState.isPlaybackCurrent,
                     onSeek: { appState.seek(toMs: $0) }
                 )
-                .mercuryGutter()
 
                 TransportControls(
                     isPlaying: playback.isPlaying,
@@ -83,49 +160,9 @@ struct PlayerView: View {
                     },
                     onCycleRate: { playback.cycleRate() }
                 )
-                .mercuryGutter()
-
-                ChapterTabs(
-                    segments: manifest?.segments ?? [],
-                    activeSegmentID: playback.currentSegment?.id,
-                    isEnabled: appState.isPlaybackCurrent,
-                    // Plays rather than merely seeking: a chapter tab is a
-                    // request to hear that chapter.
-                    onSelect: { segment in
-                        Task { await appState.play(fromMs: segment.startMs) }
-                    }
-                )
-
-                privacyLine
             }
-            .padding(.bottom, MercurySpace.snug)
-        }
-        .background { PlayerBackdrop() }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) { masthead }
-            if let manifest, !manifest.sources.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        ShowNotesView(manifest: manifest,
-                                      onSeek: { ms in
-                                          Task { await appState.play(fromMs: ms) }
-                                      })
-                    } label: {
-                        Image(systemName: "list.bullet.rectangle")
-                            .foregroundStyle(MercuryColor.inkMuted.color)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Show notes")
-                    .accessibilityHint("Lists every source this briefing used")
-                    // Every entry deep-links into the audio, so it carries
-                    // the same hazard as the chapter ribbon: with nothing
-                    // loaded, an offset from a restored briefing would be
-                    // applied to today's.
-                    .disabled(!appState.isPlaybackCurrent)
-                }
-            }
+            .mercuryGutter()
+            .padding(.bottom, MercurySpace.base)
         }
     }
 
@@ -157,53 +194,86 @@ struct PlayerView: View {
     /// backend derives in the SERVER's timezone (see `BriefingClock`), so
     /// printing it raw shows a reader in another zone a date that is not
     /// theirs and is not formatted for their locale either.
-    @ViewBuilder
     private var masthead: some View {
-        if let generated = appState.manifest?.generatedAt {
-            Text("Briefing · \(generated.formatted(.dateTime.day().month(.abbreviated)))")
-                .font(MercuryType.eyebrow)
-                .textCase(.uppercase)
-                .tracking(0.6)
-                .foregroundStyle(MercuryColor.inkFaint.color)
-        } else {
-            Text("Briefing")
-                .font(MercuryType.eyebrow)
-                .textCase(.uppercase)
-                .tracking(0.6)
-                .foregroundStyle(MercuryColor.inkFaint.color)
+        Text(appState.manifest.map {
+            "Briefing · \($0.generatedAt.formatted(.dateTime.day().month(.abbreviated)))"
+        } ?? "Briefing")
+            .font(MercuryType.chapterTab)
+            .foregroundStyle(theme.ink.color)
+    }
+
+    // No Share button, deliberately. The only thing there is to share is
+    // `manifest.audioUrl`: six minutes of two hosts reading this user's
+    // calendar and inbox aloud, at a URL that is a plain object in R2. PRD
+    // rule 5 exists because the contents are exactly this sensitive. Sharing a
+    // briefing needs an expiring link before it needs a button.
+}
+
+/// What is being discussed, large, and the menu of everything else.
+///
+/// The title says where you are and tapping it says where you can go, which is
+/// two controls fewer than a caption and a ribbon of chapters.
+struct ChapterMenu: View, Equatable {
+    let segments: [BriefingSegment]
+    let activeID: String?
+    /// False until there is audio in the engine: choosing a chapter is a seek,
+    /// and a seek with no file does nothing.
+    let isEnabled: Bool
+    let onSelect: (BriefingSegment) -> Void
+
+    /// Everything but the closure, which is new on every pass and always does
+    /// the same thing.
+    nonisolated static func == (lhs: ChapterMenu, rhs: ChapterMenu) -> Bool {
+        lhs.segments.map(\.id) == rhs.segments.map(\.id)
+            && lhs.segments.map(\.startMs) == rhs.segments.map(\.startMs)
+            && lhs.activeID == rhs.activeID
+            && lhs.isEnabled == rhs.isEnabled
+    }
+
+    private var active: BriefingSegment? { segments.first { $0.id == activeID } }
+
+    var body: some View {
+        if let active {
+            Menu {
+                ForEach(segments) { segment in
+                    Button { onSelect(segment) } label: {
+                        if segment.id == activeID {
+                            Label(segment.label, systemImage: "checkmark")
+                        } else {
+                            Text(segment.label)
+                        }
+                    }
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: MercurySpace.hair) {
+                    if let part {
+                        HStack(spacing: MercurySpace.tight) {
+                            Text(part)
+                            Image(systemName: "chevron.down").imageScale(.small)
+                        }
+                        .font(MercuryType.chapterTab)
+                        .foregroundStyle(MercuryColor.inkMuted.color)
+                    }
+                    Text(active.label)
+                        .font(MercuryType.greeting)
+                        .foregroundStyle(MercuryColor.ink.color)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!isEnabled)
+            .accessibilityLabel([active.label, part].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityHint("Shows every part of the briefing")
         }
     }
 
-    /// The Share button that sat here is gone rather than promoted to a real
-    /// `ShareLink`, and that is a deliberate disagreement with the brief.
-    ///
-    /// The only thing there is to share is `manifest.audioUrl` — six minutes
-    /// of two hosts reading this user's calendar and inbox aloud, at a URL
-    /// that is a plain object in R2. A one-tap control that puts that link in
-    /// a group chat sits directly under a label promising the opposite, and
-    /// PRD rule 5 exists because the contents are exactly this sensitive.
-    ///
-    /// "Delete it or make it real" is right, and deleting it is the honest
-    /// half. Sharing a briefing is a feature that needs an expiring link
-    /// before it needs a button.
-    private var privacyLine: some View {
-        Label("Private to this device", systemImage: "lock.fill")
-            .font(MercuryType.caption)
-            .foregroundStyle(MercuryColor.inkFaint.color)
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("This briefing is private to this device")
-    }
-}
-
-/// The player's washed page, as a view with nothing in it that can change.
-///
-/// `PlayerView`'s body runs twenty times a second while audio plays. Built
-/// inline there, `AmbientBackground` got a new `date` on every pass, so
-/// SwiftUI could not skip it and re-rendered a full-screen mesh each time.
-private struct PlayerBackdrop: View {
-    var body: some View {
-        AmbientBackground(seed: "briefing", intensity: PlayerView.washIntensity)
-            .ignoresSafeArea()
+    private var part: String? {
+        TranscriptScript.position(ofSegment: activeID, in: segments)
+            .map { "Part \($0.index) of \($0.total)" }
     }
 }
 
