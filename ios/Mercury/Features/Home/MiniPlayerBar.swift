@@ -79,10 +79,9 @@ struct MiniPlayerBar: View {
             .frame(minHeight: Self.height)
         }
         // A floating glass capsule over the page, where it used to be an
-        // opaque strip ruled off from it. The page scrolls on underneath,
-        // which is what glass is for: you can see there is more below without
-        // the bar giving up its place. The style draws the glass, so the
-        // whole capsule is the button.
+        // opaque strip ruled off from it. The page fades out just above it
+        // (`pageFade`), which still says there is more below. The style draws
+        // the glass, so the whole capsule is the button.
         .buttonStyle(.mercuryGlassCapsule)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(PlayerTransport.spoken(ms: playback.positionMs)) played")
@@ -94,12 +93,40 @@ struct MiniPlayerBar: View {
         // `snug` rather than `tight`: on a Home-button iPhone there is no
         // bottom safe area, and 4pt left the capsule nearly on the bezel.
         .padding(.bottom, MercurySpace.snug)
+        .background { pageFade }
         // A slide with no fade, if the insertion is ever animated: nothing
         // at the call site wraps it in an animation today, so the bar
         // appears without one. Glass under partial opacity stops refracting,
         // so a fading bar would spend its entrance as a flat grey shape.
         .transition(.move(edge: .bottom))
         .animation(motion.resolve(MercuryMotion.present), value: manifest.briefingId)
+    }
+
+    /// How far above the bar the page starts to fade.
+    private static let fadeHeight: CGFloat = 32
+
+    /// The page fading to paper before it reaches the glass.
+    ///
+    /// Glass bends what is behind it, and what is behind it here is mostly
+    /// text: a line of the lead story showed through the bar's top edge.
+    /// iOS 26's own effect (`safeAreaBar`, `.soft`) was tried on the
+    /// simulator, and it only starts at that edge, so the line stayed
+    /// legible. This is solid by the time the bar begins, and it is the same
+    /// on every iOS version. Solid, because at 96% a bold headline could
+    /// still be made out.
+    private var pageFade: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [MercuryColor.surface.color.opacity(0),
+                                    MercuryColor.surface.color],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.fadeHeight)
+            MercuryColor.surface.color
+        }
+        .padding(.top, -Self.fadeHeight)
+        .ignoresSafeArea(edges: .bottom)
+        // Paint only: a tap above the bar still belongs to the page.
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     /// A hairline, not a bar. The played portion is the day's accent. The

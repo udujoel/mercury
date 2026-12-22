@@ -128,6 +128,10 @@ struct CalendarStripView: View {
                                     : MercuryColor.ink.color)
                         // Drawn, not hidden. An empty day is information.
                         : MercuryColor.inkFaint.color)
+                // Shrinks to the circle at the accessibility sizes, where the
+                // number was wider than it and every date read "…".
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
                 .frame(width: 36, height: 36)
                 .background {
                     if selected {
