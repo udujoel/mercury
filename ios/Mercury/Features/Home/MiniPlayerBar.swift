@@ -104,8 +104,6 @@ struct MiniPlayerBar: View {
 
     /// How far above the bar the page starts to fade.
     private static let fadeHeight: CGFloat = 32
-    /// How much paper covers the page behind the glass.
-    private static let fadeOpacity = 0.96
 
     /// The page fading to paper before it reaches the glass.
     ///
@@ -113,15 +111,16 @@ struct MiniPlayerBar: View {
     /// text: a line of the lead story showed through the bar's top edge.
     /// iOS 26's own effect (`safeAreaBar`, `.soft`) was tried on the
     /// simulator, and it only starts at that edge, so the line stayed
-    /// legible. This is at full strength by the time the bar begins, and it
-    /// is the same on every iOS version.
+    /// legible. This is solid by the time the bar begins, and it is the same
+    /// on every iOS version. Solid, because at 96% a bold headline could
+    /// still be made out.
     private var pageFade: some View {
         VStack(spacing: 0) {
             LinearGradient(colors: [MercuryColor.surface.color.opacity(0),
-                                    MercuryColor.surface.color.opacity(Self.fadeOpacity)],
+                                    MercuryColor.surface.color],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: Self.fadeHeight)
-            MercuryColor.surface.color.opacity(Self.fadeOpacity)
+            MercuryColor.surface.color
         }
         .padding(.top, -Self.fadeHeight)
         .ignoresSafeArea(edges: .bottom)
