@@ -56,22 +56,20 @@ MAX_ITEMS_PER_NEWSLETTER = 6
 
 # How many issues may go into the one extraction call.
 #
-# Everything else in this module caps the OUTPUT — `MAX_ITEMS_PER_NEWSLETTER`
-# per issue, `MAX_SPOKEN_SUBJECTS` for the segment — and every one of those
-# runs after the model has answered. The input had no bound at all except
-# `max_messages=60`, which is a cap on the inbox, not on this prompt.
+# This was 20, from an estimate: six items an issue at sixty tokens each
+# against an output window near 8,192. Production answered it. Across 49 runs
+# to 2026-12-21 twenty issues never cost more than 8,449 output tokens, which
+# also shows 8,192 is not the ceiling, while the cap dropped up to 26 issues a
+# run on 37 of the 49 (ROADMAP task 73).
 #
-# The binding constraint is the model's OUTPUT window, not its context. Each
-# item costs roughly sixty tokens of JSON, so N issues ask for up to N x 6
-# items — about 360N tokens — against a default output limit near 8,192.
-# Twenty issues sit inside that; forty-nine, which a real morning produced,
-# ask for nearly twice it. The failure is not a smaller segment, it is no
-# segment: truncated JSON reaches `_parse` and returns [], or the response
-# comes back MAX_TOKENS with no parts at all.
-#
-# Twenty is the number the BODY_CHARS comment above already assumed, written
-# when nothing enforced it.
-MAX_NEWSLETTERS = 20
+# One call rather than two batches, because `merge_by_subject` matches exact
+# phrases and only a model that sees every issue can reuse one.
+MAX_NEWSLETTERS = 40
+
+# What a failed large call is retried with. Twenty issues is the size
+# production has run at since the cap was written, so a morning too big for
+# one answer costs the overflow rather than the whole segment.
+RETRY_NEWSLETTERS = 20
 
 # Sorts an issue with no Date header to the back of the queue rather than
 # crashing the comparison. `gmail._parse_date` can return None, and this is
@@ -315,30 +313,70 @@ async def extract_items(
     """
     if not newsletters:
         return []
-    # Newest first, then capped. Newsletters are perishable in a way the
-    # rest of the inbox is not — an issue from Tuesday is describing a
-    # Tuesday the listener has already had — so when something has to go,
-    # the oldest issue is the cheapest thing to lose.
-    #
     # Said out loud rather than dropped quietly. A silent cap reads as "we
     # covered everything" in a log, and this module was written because a
     # stage that produced nothing looked exactly like a stage with nothing
     # to do.
+    if len(newsletters) > RETRY_NEWSLETTERS:
+        newsletters = _by_worth_keeping(newsletters)
     if len(newsletters) > MAX_NEWSLETTERS:
-        newsletters = sorted(
-            newsletters,
-            key=lambda i: _aware(i.timestamp) if i.timestamp else _EPOCH,
-            reverse=True,
-        )
         log.warning(
             "newsletters: %d issue(s) is over the %d the extraction prompt "
-            "budgets for; taking the %d most recent and dropping %d",
+            "budgets for; taking one per publication, newest first, and "
+            "dropping %d",
             len(newsletters),
-            MAX_NEWSLETTERS,
             MAX_NEWSLETTERS,
             len(newsletters) - MAX_NEWSLETTERS,
         )
         newsletters = newsletters[:MAX_NEWSLETTERS]
+    pairs = await _ask(llm, newsletters)
+    if not pairs and len(newsletters) > RETRY_NEWSLETTERS:
+        log.warning(
+            "newsletters: nothing usable came back for %d issue(s); asking "
+            "again with the first %d",
+            len(newsletters),
+            RETRY_NEWSLETTERS,
+        )
+        newsletters = newsletters[:RETRY_NEWSLETTERS]
+        pairs = await _ask(llm, newsletters)
+    pairs = await verify_extracted(pairs, judgment_provider)
+    items = [item for item, _ in pairs]
+    log.info(
+        "newsletters: %d issue(s) yielded %d item(s) across %d subject(s)",
+        len(newsletters),
+        len(items),
+        len({i.subject.lower() for i in items}),
+    )
+    return items
+
+
+def _by_worth_keeping(newsletters: list[Item]) -> list[Item]:
+    """Every publication's newest issue first, then the second issues.
+
+    Newest first alone let a sender with three mailings push out a
+    publication that wrote once. Within a round it is still recency:
+    newsletters are perishable, so the oldest is the cheapest to lose.
+    """
+    newest = sorted(
+        newsletters,
+        key=lambda i: _aware(i.timestamp) if i.timestamp else _EPOCH,
+        reverse=True,
+    )
+    seen: dict[tuple[str, str], int] = {}
+    rounds: list[int] = []
+    for item in newest:
+        # Name AND address: one publisher sends several titles from one box.
+        key = (item.source_name.lower(), (item.author or "").lower())
+        rounds.append(seen.get(key, 0))
+        seen[key] = rounds[-1] + 1
+    order = sorted(range(len(newest)), key=lambda n: rounds[n])
+    return [newest[n] for n in order]
+
+
+async def _ask(
+    llm: LLMProvider, newsletters: list[Item]
+) -> list[tuple[NewsletterItem, Item]]:
+    """One extraction call. [] on any failure, never raises (rule 7)."""
     # Fenced, and the instructions are OUTSIDE the fence — the mistake
     # `script_chain` documents and that this project has made once already.
     # A rule about the data, fenced together with the data, tells the model
@@ -367,16 +405,7 @@ async def extract_items(
         log.warning("newsletter extraction failed", exc_info=True)
         return []
 
-    pairs = _parse(raw, newsletters)
-    pairs = await verify_extracted(pairs, judgment_provider)
-    items = [item for item, _ in pairs]
-    log.info(
-        "newsletters: %d issue(s) yielded %d item(s) across %d subject(s)",
-        len(newsletters),
-        len(items),
-        len({i.subject.lower() for i in items}),
-    )
-    return items
+    return _parse(raw, newsletters)
 
 
 def merge_by_subject(items: list[NewsletterItem]) -> list[MergedStory]:

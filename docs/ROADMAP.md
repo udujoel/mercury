@@ -1081,6 +1081,16 @@ listed here.
       about 200. Particle reads its feed aloud. A play button on every
       written-up story, using the phone's own voice first, costs nothing per
       listen and no server work.
+- [x] 73. **Tell newsletters, service mail and private mail apart.** Owner's
+      ask, 2026-12-22, following task 62. `List-Unsubscribe` made a newsletter
+      of every job alert, sale and bill. Jev now also judges whether an email
+      is an issue of a publication and whether it is the owner's private
+      business, before clustering, and the lists cover household bills and
+      account mailboxes for when it is down. Newsletters no longer take the
+      slots for mail read out one by one, the extractor takes 40 issues
+      instead of 20, one per publication first, and a run fetches 100
+      messages instead of 60. Still to confirm on a live run: the `email
+      kinds:` log line, and whether 0.4 and 0.6 are the right thresholds.
 
 Not worth copying: crosswords, an Android app, and podcast clips. Clips are
 Particle's most distinctive feature, but they need a transcription pipeline

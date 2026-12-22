@@ -2202,7 +2202,41 @@ wrong in both directions, and no single number fixes that.
 monthly quota reset, then ran out. "401 on every run" (task 56) is true for
 about three weeks in four.
 
+## 2026-12-22 - the mail filter worked and the wrong mail still won (task 73)
+
+Task 62's filter does fire: 2 to 16 emails dropped on most of 49 runs. What
+it could not see is that "newsletter" meant "has an unsubscribe link". On
+2026-12-21 that was 31 emails of 31. Two things followed.
+
+**No mail was read out.** The slots for individually read emails were filled
+first and had the newsletters taken out afterwards. Three runs ended with no
+email read out at all and five with one, all green, because the census had
+been told that an empty inbox tail is legitimate.
+
+**Real issues were dropped by arrival time.** The extractor took the 20
+newest and dropped the rest on 37 of 49 runs, up to 26 of them, with sales
+and job alerts holding places. The 20 came from an estimate against an 8,192
+token output window. One of those runs returned 8,449 tokens intact, so that
+window was never the limit.
+
+Triage moved ahead of clustering, reversing the order ADR-014 chose to save
+paying for absorbed newsletters. Runs absorb almost none, and clustering
+needs to know what is service mail before it collapses anything.
+
+The new thresholds are reasoned, not measured: there is no Jev key outside
+production.
+
+**The Actions logs were public.** The repository is, and the cluster verifier
+and threshold probe printed email subjects on every run, while httpx printed
+the weather request with the owner's coordinates in it. New runs name an
+email only once it is judged a publication. The owner had the logs of all 424
+earlier briefing runs deleted, so the run logs cited in older entries here no
+longer exist.
+
 ## Standing facts worth not rediscovering
+
+- **The Actions logs are public.** Nothing about a specific email, person or
+  place belongs in a log line. `app/core/log_labels.py` is what names an item.
 
 - **The Worker has no CI deploy.** Merging is not shipping. A route on `main`
   stays 404 in production until someone runs `wrangler deploy`. This once left

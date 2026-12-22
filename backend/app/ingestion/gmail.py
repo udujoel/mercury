@@ -47,6 +47,10 @@ log = logging.getLogger(__name__)
 # `includeSpamTrash` and it defaults to false. It is passed explicitly at
 # the call site anyway, so the guarantee is visible where the query runs
 # rather than resting on an API default nobody can see.
+# How many messages one run reads. Mail the filter drops counts against it, so
+# it sits well above the busiest day seen (60 or more, on 2026-12-02 to 04).
+MAX_MESSAGES = 100
+
 GMAIL_QUERY = "in:inbox newer_than:1d -category:promotions -category:social"
 
 # app/core/config.py has no dedicated "user email" setting (user_name is a
@@ -267,6 +271,12 @@ TRANSACTIONAL_SENDER_SIGNALS: list[str] = [
     "do-not-reply@",
     "mailer-daemon@",
     "postmaster@",
+    # Job boards. A match is not journalism, and one board can send several
+    # a day (task 73).
+    "jobs-noreply@",
+    "jobalerts-noreply@",
+    "jobalerts@",
+    "job-alerts@",
 ]
 
 # Providers whose mail is about the reader's own money or account, never
@@ -319,6 +329,20 @@ TRANSACTIONAL_SUBJECT_SIGNALS: list[str] = [
     "account statement",
     "password reset",
     "reset your password",
+    # Service mail that is bulk but is nobody's journalism (task 73). Jev
+    # makes this call when it is up; these are for when it is not. Each is
+    # tied to "our" or "your", because "terms of service" and "new jobs" on
+    # their own are headlines.
+    "to our terms",
+    "updating our terms",
+    "to our privacy policy",
+    "updating our privacy policy",
+    "your application was sent",
+    "your job digest",
+    "your job alert",
+    "your recent order",
+    "your recent purchase",
+    "from your wishlist",
 ]
 
 
@@ -405,7 +429,37 @@ PRIVATE_SENDER_DOMAINS: list[str] = [
     "@irs.gov",
     "@deel.com",
     "@remote.com",
+    "@at.gov.pt",
+    "@seg-social.pt",
+    # Household bills: energy, water and telecoms (task 73). Bills are money
+    # mail, and these were passing the filter.
+    "@edp.pt",
+    "@endesa.pt",
+    "@endesa.es",
+    "@endesaclientes.com",
+    "@repsol.com",
+    "@repsol.pt",
+    "@galp.com",
+    "@iberdrola.pt",
+    "@iberdrola.es",
+    "@goldenergy.pt",
+    "@meo.pt",
+    "@nos.pt",
+    "@vodafone.pt",
+    "@britishgas.co.uk",
+    "@octopus.energy",
 ]
+
+# Single mailboxes, where the domain as a whole is not private: the same
+# company also sends product news.
+PRIVATE_SENDER_ADDRESSES: frozenset[str] = frozenset(
+    {
+        "noreply-accounts@google.com",
+        "payments-noreply@google.com",
+        "googleplay-noreply@google.com",
+        "noreply-purchases@youtube.com",
+    }
+)
 
 # Subjects that can only be about the reader's own money or accounts. The
 # money-shaped subset of `TRANSACTIONAL_SUBJECT_SIGNALS` plus account and
@@ -448,6 +502,18 @@ PRIVATE_SUBJECT_SIGNALS: list[str] = [
     "one-time code",
     "one-time password",
     "your otp",
+    "update your payment method",
+    # Portuguese, which half of the bills are written in (task 73). "Fatura"
+    # alone would catch a headline, so each names the reader's own.
+    "a sua fatura",
+    "sua fatura",
+    "fatura eletrónica",
+    "documento de pagamento",
+    "pagamento eletrónico",
+    "pagamento recebido",
+    "comprovativo de pagamento",
+    "extrato de conta",
+    "código de verificação",
 ]
 
 
@@ -488,6 +554,8 @@ def detect_private(
     # whole, leaving a host that matches nothing (review of #87).
     _, address = parseaddr(_header(headers, "From"))
     host = address.strip().lower().rpartition("@")[2] if "@" in address else ""
+    if address.strip().lower() in PRIVATE_SENDER_ADDRESSES:
+        return True, "sender (account mailbox)"
     for domain in PRIVATE_SENDER_DOMAINS:
         bare = domain.lstrip("@")
         if host == bare or host.endswith("." + bare):
@@ -669,6 +737,8 @@ _ACCOUNT_ALERT_RE = re.compile(
             r"confirm your identity",
             r"security alert (?:for|on) your",
             r"new (?:device|sign[- ]?in) (?:on|to) your account",
+            r"new device is using your account",
+            r"(?:frozen|blocked|locked) your (?:card|account)",
         )
     ),
     re.I,
@@ -1089,6 +1159,13 @@ def _fetch_live_messages(max_messages: int) -> list[dict[str, Any]]:
         .execute()
     )
     message_refs = resp.get("messages", [])
+    if resp.get("nextPageToken"):
+        # Five runs in early December fetched exactly the old cap of 60 and
+        # said nothing, and the mail past it was simply never seen.
+        log.warning(
+            "gmail: more mail matched than the %d fetched; the oldest was not read",
+            max_messages,
+        )
 
     full_messages = []
     for ref in message_refs:
@@ -1103,7 +1180,7 @@ def _fetch_live_messages(max_messages: int) -> list[dict[str, Any]]:
 
 
 async def fetch_emails(
-    *, fixture: Path | None = None, max_messages: int = 60
+    *, fixture: Path | None = None, max_messages: int = MAX_MESSAGES
 ) -> list[Item]:
     """Fetch and normalise recent Gmail messages into `Item`s.
 
