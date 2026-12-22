@@ -926,6 +926,7 @@ async def _extract_newsletter_stories(
         from app.pipeline.newsletter_items import (
             extract_items,
             merge_by_subject,
+            merge_same_event,
             rank,
             research,
             take_spoken,
@@ -939,7 +940,9 @@ async def _extract_newsletter_stories(
         items = await extract_items(llm, newsletters, judgment_provider)
         if not items:
             return [], 0
-        stories = rank(merge_by_subject(items))
+        stories = rank(
+            await merge_same_event(merge_by_subject(items), judgment_provider)
+        )
         # Capped BEFORE research, so the eight grounded-search calls go to
         # the six subjects that will actually be discussed plus a couple of
         # spares — rather than to items nobody will hear.
