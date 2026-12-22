@@ -970,7 +970,123 @@ DROP, with reasons, from the review:
       Particle step worth taking: summary styles (ELI5, the 5Ws), which is
       Phase 4 week 17 and needs a backend prompt, not a view.
 
-## Next — Backlog from the 2026-10-11 review (current)
+## Next — Backlog from the 2026-12-22 review (current)
+
+Written 2026-12-22 from the logs of the 49 briefing runs between 21 November
+and 21 December, the code, and a comparison with Particle's current app.
+Ranked: what is broken in production first, then what makes the briefing
+better, then what Particle has that is worth having. Evidence is in
+`docs/LOG.md` under the same date. The UI refresh is separate work and isn't
+listed here.
+
+### First — broken in production
+
+- [ ] 63. **Restore the punctual morning briefing.** Owner action. The
+      Worker last dispatched a run on 9 December at 03:40 UTC. Overnight
+      GitHub runs hid the gap until the 14th; from the 17th to the 21st the
+      first briefing of each day started between 15:27 and 19:48 UTC. The
+      Worker still answers (`/status` returns 401 without a token), and
+      neither of its two workflows has been dispatched since, so the likely
+      cause is an expired `GITHUB_DISPATCH_TOKEN`: its first dispatches were
+      on 12-13 September, 90 days earlier. Not confirmed, because the
+      Worker's logs need Cloudflare access. Renew the token
+      (docs/DEPLOYMENT.md, "The dispatch token"), run `wrangler deploy` in
+      the same sitting (task 39), and check for a 03:40 UTC dispatch the
+      next morning.
+- [ ] 46. **An alarm that doesn't run on Actions.** Moved up from the
+      October list, where its original text is. The watchdog has failed on
+      every run since 17 December, correctly, and nothing changed as a
+      result. The Worker can't raise the alarm through GitHub when the
+      GitHub token is what expired. It should reach the phone directly, and
+      `/status` should carry the last dispatch's outcome so the app can say
+      "the morning run could not start" instead of showing an old briefing.
+- [ ] 64. **Move off `gemini-2.5-flash`, and pin what answers.** Every run
+      from 2 December used zero thinking tokens, against a median of about
+      28,000 before, with no change on our side. Several write-ups say Google
+      has answered that model name with Gemini 3.5 Flash-Lite since
+      1 December; the copies of Google's own pages we could read are older
+      than that, so check the current one first. Choose a model on
+      purpose and set its thinking level, log the model version each
+      response reports, and warn when it isn't the one configured.
+      `google-generativeai` is no longer maintained and may not be able to
+      set a thinking level, so expect to move to `google-genai`. The monthly
+      spend cap decides how far to go: it stopped every briefing from 26 to
+      30 October. At about 65,000 tokens in and 38,000 out a run, two runs a
+      day, Flash-Lite with thinking back on is roughly $7 a month and
+      Gemini 3.8 Flash roughly $23 at its January 2027 price. Those are
+      estimates from list prices and leave out the research calls. Try
+      Flash-Lite with a higher thinking level first. It changes the script
+      as much as a prompt change would, so it needs task 61.
+- [ ] 65. **A short script must not ship silently.** Median audio fell from
+      7.7 minutes to 3.4 on 2 December, for a "standard" length budgeted at
+      1,050 words. The revise pass was rejected in all 28 runs since, and
+      the draft shipped in its place every time. `_is_valid_script` is
+      applied to the revision and not to the draft, so a revision is thrown
+      away for being short in favour of a draft nothing measured. Measure
+      both, ask once for a longer draft when it is under budget, keep the
+      better of the two, and have the census warn when audio lands far under
+      the length that was asked for. Separate from task 64: the model caused
+      this one, but the missing check is why nobody was told.
+- [ ] 66. **ffmpeg is required, so install it like it is.** On 18 November
+      the install step hit its 5-minute limit, `continue-on-error` let the
+      job go on, and three runs failed because pydub needs ffprobe to decode
+      every voice turn. The workflow comment saying the run carries on as WAV
+      is wrong. Retry the install, or use a cached static build, and stop
+      with a message naming ffmpeg if it is still missing.
+
+### Then — a better briefing
+
+- [ ] 67. **Merge the stories the 0.78 threshold misses.** This answers
+      task 42. The probe examined 980 near-threshold pairs in 49 runs and
+      judged 473 of them (48%) the same event. It only looks at the 20 pairs
+      nearest the line, and found about 10,300 in all. On the phone, one
+      Nvidia story took the first three places on 12 November's desk. The
+      threshold also merges too much (the verifier undid 246 merges), so
+      moving the number alone trades one error for the other. Let the judge
+      decide pairs in the 0.65-0.78 band before clustering is final, inside
+      the existing judgment budget, starting with the highest-ranked stories.
+- [ ] 68. **Let the owner say what they care about.** `interests` and
+      `followed_entities` exist in the settings model and in the ranker, but
+      no screen edits them, so every run logs "no interest topics configured"
+      and the news half is ranked without the owner in it. Add both to
+      Settings, plus "follow this" and "less like this" on the story page.
+      Following is Particle's core habit, and its reviewers' main complaint
+      is that training the feed doesn't stick, so show what is followed and
+      let it be removed.
+- [ ] 34. **Continuity between briefings.** Original text in the September
+      list. Still the most upside of anything here, and something Particle's
+      listings and coverage don't mention: "since we last spoke, two things
+      moved".
+- [ ] 61. **Build the regression set.** Original text in the October list.
+      Tasks 64, 65 and 67 all change what the hosts say, and there is still
+      nothing to replay them against.
+
+### Then — what Particle has that is worth having
+
+- [ ] 69. **Ask about a story.** A text question on the story page, answered
+      only from that story's stored summary and sources, with the source
+      named and "the coverage doesn't say" as a valid answer (rule 3). Text
+      only, so it doesn't reopen ADR-009. Needs a live endpoint, which the
+      Worker doesn't have today, and a daily cap.
+- [ ] 70. **Where the outlets differ.** Particle shows opposing sides and a
+      political spectrum. The part worth taking is two or three lines on what
+      the outlets emphasise differently, and only for stories with three or
+      more. It also gives the hosts something real to disagree about
+      (rule 2). Skip the spectrum chart: it needs bias ratings we have no
+      source for. Depends on task 67.
+- [ ] 71. **Summary styles.** "Explain it simply" and "the five Ws" on the
+      story page (Phase 4, week 17). Write them during the run for the
+      stories that reach the audio, so they cost no live call.
+- [ ] 72. **Hear any story.** The hosts cover four world stories out of
+      about 200. Particle reads its feed aloud. A play button on every
+      written-up story, using the phone's own voice first, costs nothing per
+      listen and no server work.
+
+Not worth copying: crosswords, an Android app, and podcast clips. Clips are
+Particle's most distinctive feature, but they need a transcription pipeline
+that costs more than everything Mercury runs today.
+
+## Next — Backlog from the 2026-10-11 review
 
 Written 2026-10-11 from a pass over this file, `docs/LOG.md`, the open PRs and
 the code. A cloud ultrareview of the open stack (#68–#71, 38 files) found
@@ -1003,7 +1119,7 @@ answer. Neither blocks a merge:
 
 ### Tasks
 
-- [~] 45. **The Actions minutes run out around 25 October.** MOSTLY DONE 2026-10-25: #73 merged (CI runs once per change), and the owner chose two briefings a day (task 28, #81). The account was at 1,815 of 2,000 on the 24th, all of it this repository; see docs/LOG.md for the count. NOT DONE: this month can still run out. About 140 minutes were left for 26-31 October; a healthy day now costs about 16, but Gemini's spend cap was hit on the 25th, and a capped day costs an estimated 25-30 while producing nothing. Raising the cap is the owner's call. Close this on 1 November if the month lasted. First, because
+- [x] 45. **The Actions minutes run out around 25 October.** CLOSED 2026-12-22: October did not last. The Gemini spend cap failed the runs from the 26th to the 30th and minutes blocked them on the 30th and 31st; no briefing was made from 26 October until 1 November. Two a day has held since 2 November. Written 2026-10-25: #73 merged (CI runs once per change), and the owner chose two briefings a day (task 28, #81). The account was at 1,815 of 2,000 on the 24th, all of it this repository; see docs/LOG.md for the count. NOT DONE: this month can still run out. About 140 minutes were left for 26-31 October; a healthy day now costs about 16, but Gemini's spend cap was hit on the 25th, and a capped day costs an estimated 25-30 while producing nothing. Raising the cap is the owner's call. Close this on 1 November if the month lasted. First, because
       it stops the product. No briefing ran from 23 to 30 September: the
       private repo's 2,000 Free-plan minutes were spent on the 22nd, and
       every run failed with "The job was not started because ... your
@@ -1014,7 +1130,7 @@ answer. Neither blocks a merge:
       rest needed an owner call: task 28 (two a day, about 43 a day in total,
       which lasts the month), a spending limit above zero, or a public repo.
       The owner chose task 28 on 2026-10-25.
-- [ ] 46. **An alarm that doesn't run on Actions.** Running out of minutes
+- [ ] 46. **An alarm that doesn't run on Actions.** MOVED UP to the 2026-12-22 list. Running out of minutes
       silenced the briefing AND its watchdog, so eight mornings passed with
       nothing reporting it. The Worker's scheduled checkpoints already run
       on Cloudflare, outside Actions. When a dispatch is refused, or no
@@ -1053,7 +1169,7 @@ answer. Neither blocks a merge:
       but nobody has seen the story page, the outlet stack or the "made
       without your inbox" notice on a screen. The quality bar here is a
       real run, not a green job.
-- [ ] 42. **Judge the 0.78 threshold on production data.** #65 logs the
+- [x] 42. **Judge the 0.78 threshold on production data.** ANSWERED 2026-12-22: it misses merges, 473 of the 980 pairs examined. The fix is task 67. What was asked: #65 logs the
       merges the threshold missed without making any. Read those probe lines
       from the scheduled runs since it shipped, then keep the threshold,
       move it, or lean on `verify_stories`. Until then Phase 2's dedup gate

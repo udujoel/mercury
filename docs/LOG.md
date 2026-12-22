@@ -2114,7 +2114,8 @@ most of it, because they show faults the code does not.
 15 November entry suspected the 44pt frames. The more likely cause is that
 Home set neither a title nor a display mode, so the bar gave its row away and
 the glass floated over the page. The player and the story page set `.inline`,
-and in the same screenshots their bars keep their own row. Home now does too, with a wordmark in the bar.
+and in the same screenshots their bars keep their own row. Home now does too,
+with a wordmark in the bar.
 
 **"Good morning" was a literal.** One of those screenshots was taken at 12:34.
 
@@ -2132,6 +2133,58 @@ and over a full wash it is 4.48:1 on paper. The player asks for 0.6.
 
 **Still open.** Hosts read "Host A" and "Host B" because the manifest carries
 only the letters; the real names never reach the phone.
+
+## 2026-12-22 - three weeks of briefings that were green and wrong
+
+A review of the 49 successful runs from 21 November to 21 December, read
+from their logs. Every one was green. Two things had broken.
+
+**The briefing halved on 2 December, and no commit did it.** `main` hadn't
+changed since 22 November.
+
+| | 21 Nov - 1 Dec | 2 Dec - 21 Dec |
+|---|---|---|
+| Runs | 21 | 28 |
+| Median audio | 462 s | 204 s |
+| Longest and shortest | 575 s, 391 s | 308 s, 157 s |
+| Revision rejected as invalid | 6 | 28 |
+| Median thinking tokens a run | about 28,000 | 0 |
+
+Thinking tokens are the total minus prompt and candidates in the
+`gemini usage` line. Going from tens of thousands to exactly zero between
+two runs, and staying there for 28, is a change in how the service answers,
+not a bad day. A different model is the leading explanation, and the logs
+can't prove it because they never recorded one. Several write-ups, and an
+issue quoting Google's deprecations page, say `gemini-2.5-flash` has been
+answered by Gemini 3.5 Flash-Lite since 1 December. Google's thinking page
+lists that model's default as minimal, which fits. The copies of Google's
+pages we could read were from October or earlier and said 2.5 had no
+shutdown date, so the reroute is well supported here, not confirmed.
+
+The lesson is the one about names: a model name is a request, not a fact.
+Nothing recorded which model answered, so nothing could notice.
+
+Nothing noticed the length either. The word-budget check runs on the
+revision only, so a short revision was discarded in favour of a short draft,
+28 times, with a warning that reads like the safety net working.
+
+**The morning trigger stopped after 9 December.** The Worker's 03:40
+dispatch simply isn't in the run list after that. GitHub's own `10:12` entry
+was running so late that it landed overnight on the 10th to the 14th, which
+the undeployed Worker (task 39) would count as that morning's briefing, so the
+gap only showed from the 15th. The first dispatches were on 12-13 September,
+and 90 days from there is 11-12 December, which points at an expired token.
+The watchdog went red and stayed red. Seen from the run list alone,
+`briefing.yml` was green throughout.
+
+**The threshold probe has its answer (task 42).** 473 of 980 pairs judged the
+same event, rising towards the line: 127 of the misses at 0.76, 99 at 0.77,
+3 at 0.70. The verifier undid 246 merges over the same runs. So 0.78 is
+wrong in both directions, and no single number fixes that.
+
+**ElevenLabs does come back.** It worked from 8 to 14 December when the
+monthly quota reset, then ran out. "401 on every run" (task 56) is true for
+about three weeks in four.
 
 ## Standing facts worth not rediscovering
 
