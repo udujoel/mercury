@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 
+from app.core.config import get_settings
 from app.core.schemas import Item, SourceType
 from app.pipeline import generate, newsletter_items
 from app.pipeline.newsletter_items import (
@@ -110,3 +111,29 @@ async def test_the_briefing_uses_the_merge(monkeypatch):
     )
     assert [len(s.outlets) for s in stories] == [3]
     assert isinstance(stories[0], MergedStory)
+
+
+async def test_a_third_newsletter_does_not_join_two_stories_of_another():
+    """The pair inside one newsletter is never asked about, so it must not
+    count as agreed."""
+    stories = merge_by_subject(
+        [
+            _story("Fed holds interest rates", "Axios"),
+            _story("Fed interest rates decision", "Morning Brew"),
+            _story("Fed interest rates hit housing", "Axios"),
+        ]
+    )
+    out = await merge_same_event(stories, _Judge(lambda a, b: 0.9))
+    assert sorted(len(s.items) for s in out) == [1, 2]
+
+
+async def test_the_merge_leaves_the_judge_time_for_the_gates():
+    seen = []
+
+    class _Clock(_Judge):
+        async def judge_claims(self, state, claims, *, timeout=20.0):
+            seen.append(timeout)
+            return {}
+
+    await merge_same_event(merge_by_subject(FED), _Clock(None))
+    assert seen[0] <= get_settings().judgment_briefing_budget_seconds / 2

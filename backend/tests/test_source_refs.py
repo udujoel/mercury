@@ -332,3 +332,42 @@ def test_a_stretch_that_matches_no_headline_is_left_unmarked():
         ("The court will not sit this week because of it.", False),
     )
     assert _build_source_refs(turns, [], [], [_news(RUBIALES, "r")]) == []
+
+
+RETOLD = (
+    ("An Argentine court has handed down terms of up to ten years.", True),
+    ("They looked after Diego Maradona, and Reuters says the team failed.", False),
+    ("Prison, then, for a medical failure. His death was in 2020.", False),
+)
+
+
+def test_naming_an_outlet_does_not_stand_in_for_the_story():
+    other = _news(RUBIALES, "r")
+    other.members[0].source_name = "Reuters"
+    refs = _build_source_refs(_told(*RETOLD), [], [], [other, _news(MARADONA, "m")])
+    assert (0, "m") in [(r.turn_index, r.cluster_id) for r in refs]
+
+
+def test_an_email_about_the_story_does_not_hide_that_it_was_told():
+    email = _email("Trial verdict thoughts", "Priya")
+    email.cluster_id = "m"
+    turns = [_turn("Priya wrote about the trial verdict."), *_told(*RETOLD)]
+    refs = _build_source_refs(turns, [email], [], [_news(MARADONA, "m")])
+    assert (1, SourceType.RSS) in [(r.turn_index, r.source_type) for r in refs]
+
+
+def test_common_words_scattered_over_a_stretch_are_not_a_story():
+    turns = _told(
+        ("In Argentina the court has spoken.", True),
+        ("The ruling was long expected.", False),
+        ("It now goes to the supreme body there.", False),
+    )
+    stories = [_news("Supreme Court tariff ruling", "s")]
+    assert _build_source_refs(turns, [], [], stories) == []
+
+
+def test_the_runner_up_to_a_story_already_told_is_not_marked():
+    close = _news("Maradona prison team medical charity appeal opens", "charity")
+    turns = _told((MARADONA, True), *RETOLD)
+    refs = _build_source_refs(turns, [], [], [_news(MARADONA, "m"), close])
+    assert {r.cluster_id for r in refs} == {"m"}

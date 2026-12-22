@@ -436,6 +436,9 @@ def merge_by_subject(items: list[NewsletterItem]) -> list[MergedStory]:
 # The pairs worth a question, most alike first. Forty short claims are one
 # request, the size `verify_extracted` already sends.
 MAX_MERGE_PAIRS = 40
+# Short, because the judge's time is shared with the script's quality gates
+# and this runs before them. A stalled call may cost the merge and no more.
+MERGE_TIMEOUT_SECONDS = 5.0
 _NAME_RE = re.compile(r"\w{3,}")
 
 
@@ -481,7 +484,7 @@ async def merge_same_event(
                 )
                 for n in range(len(pairs))
             ],
-            timeout=settings.judgment_timeout_seconds,
+            timeout=MERGE_TIMEOUT_SECONDS,
         )
         judged = {
             pair: probability
@@ -529,15 +532,17 @@ def _join(
     threshold: float,
 ) -> list[MergedStory]:
     """Merge the pairs judged the same, surest first. One pair judged
-    different keeps two groups apart, so a chain of near matches can't pull
-    unrelated stories together."""
+    different keeps two groups apart, and so does a newsletter in both: it told
+    them as two stories, and a third newsletter must not join them."""
     group = {n: [n] for n in range(len(stories))}
+    outlets = [set(story.outlets) for story in stories]
     for (a, b), probability in sorted(judged.items(), key=lambda row: -row[1]):
         if probability < threshold:
             break
         left, right = group[a], group[b]
         if left is right or any(
-            judged.get((min(x, y), max(x, y)), 1.0) < threshold
+            outlets[x] & outlets[y]
+            or judged.get((min(x, y), max(x, y)), 1.0) < threshold
             for x in left
             for y in right
         ):
