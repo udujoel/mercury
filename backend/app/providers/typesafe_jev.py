@@ -44,7 +44,7 @@ CONSEQUENCE_LEVELS = [
 
 
 def _questions() -> dict:
-    """The three judgments, built fresh per call.
+    """The five judgments, built fresh per call.
 
     Separate questions rather than one combined priority label because they
     are genuinely independent: bulk mail can be serious (a bank's account
@@ -78,6 +78,25 @@ def _questions() -> dict:
             instructions=(
                 "This was sent to a mailing list or as bulk mail, rather than "
                 "written personally to the recipient."
+            )
+        ),
+        "editorial": Noul(
+            instructions=(
+                "This is an issue of a publication the recipient subscribes to "
+                "for its content: news, analysis, an essay, a column, a comic "
+                "or a digest of links. Not a sale or promotion, job alert, "
+                "company's product announcement, event invitation, request "
+                "for a review, account or service notice, or change of terms, "
+                "even when it is sent to a list."
+            )
+        ),
+        "private": Noul(
+            instructions=(
+                "This is about the recipient's OWN private affairs: their bank "
+                "or card, bills, utilities, purchases, subscriptions, tax, "
+                "investments, identity documents, or sign-in and account "
+                "security. Not reporting or commentary about those subjects, "
+                "and not a request from a colleague about work."
             )
         ),
     }
@@ -317,4 +336,13 @@ def _to_judgment(response) -> EmailJudgment:
         confidence=float(score.confidence),
         awaiting_reply=float(response.nouls["awaiting_reply"].noul),
         bulk=float(response.nouls["bulk"].noul),
+        editorial=_optional(response, "editorial"),
+        private=_optional(response, "private"),
     )
+
+
+def _optional(response, name: str) -> float | None:
+    """A Noul the email can do without: its absence costs this one answer,
+    not the consequence and reply judgments that came back beside it."""
+    answer = response.nouls.get(name)
+    return None if answer is None else float(answer.noul)

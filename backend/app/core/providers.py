@@ -541,6 +541,11 @@ class EmailJudgment:
     confidence: float
     awaiting_reply: float  # P(a specific person is waiting for a reply)
     bulk: float  # P(sent to a list rather than written personally)
+    # What KIND of mail this is, which `bulk` cannot say: a job alert, a sale
+    # and a newspaper are all bulk. None when the provider did not answer, and
+    # the caller then keeps whatever ingestion decided (rule 7).
+    editorial: float | None = None  # P(an issue of a publication)
+    private: float | None = None  # P(the recipient's own money or accounts)
 
 
 @dataclass(frozen=True)

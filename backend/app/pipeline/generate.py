@@ -41,10 +41,12 @@ from app.core.schemas import (
     BriefingLength,
     BriefingManifest,
     Item,
+    Priority,
     SourceType,
     Story,
 )
 from app.core.tz import user_tz
+from app.ingestion.gmail import MAX_MESSAGES
 from app.pipeline.census import RunCensus
 from app.pipeline.cluster_verify import probe_threshold, verify_stories
 from app.pipeline.dedup import build_stories
@@ -183,7 +185,7 @@ async def generate_briefing(
     # "research is OFF", and a test that passes nothing should get the real
     # provider like production does, not silently skip the stage.
     research_provider: Any = _UNSET,
-    max_messages: int = 60,
+    max_messages: int = MAX_MESSAGES,
     # PRD F-02 and the ROADMAP both specify today plus 72 hours. What is
     # SPOKEN is decided by select_for_briefing; this is only the fetch
     # window, so it should match the spec rather than pre-truncating it.
@@ -297,6 +299,18 @@ async def generate_briefing(
         _LAST_CENSUS_STAGES.clear()
         if judgment_provider is _UNSET:
             judgment_provider = _real_build_judgment()
+
+        # Semantic triage (ADR-014), BEFORE clustering. It used to run after,
+        # on what clustering left over, to save judging an absorbed
+        # newsletter. But triage now also decides what kind of mail each
+        # message is, and clustering needs that answer: service mail was being
+        # collapsed into newsletters, and private mail the lists missed went
+        # to the embedding model and its subject to the log.
+        if _real_triage_emails is not None and judgment_provider is not None:
+            emails = _drop_filtered_mail(
+                await _real_triage_emails(emails, judgment_provider)
+            )
+
         world_stories, inbox_emails, all_stories = await _build_world_stories(
             judgment_provider=judgment_provider,
             emails=emails,
@@ -309,15 +323,6 @@ async def generate_briefing(
             now=run_started_at,
         )
 
-        # Semantic triage before ordering (ADR-014). Runs on `inbox_emails`
-        # rather than `emails` so it judges only what can still be spoken —
-        # newsletters already absorbed into a world story are not paid for.
-        # Already resolved above, before clustering — one provider instance
-        # per briefing, so the judgment budget in ADR-015 is shared by
-        # cluster verification, triage and the quality gates alike.
-        if _real_triage_emails is not None and judgment_provider is not None:
-            inbox_emails = await _real_triage_emails(inbox_emails, judgment_provider)
-
         scored_emails = _score_emails(score_emails, inbox_emails, events)
 
         if select_for_briefing is None:
@@ -326,13 +331,17 @@ async def generate_briefing(
                 "found and no fake was injected). Pass select_for_briefing= "
                 "explicitly, or wait for app/pipeline/scoring.py to land."
             )
+        # Only mail that needs the listener is read out one by one. Newsletters
+        # have their own segment and used to take these slots anyway: on
+        # 2026-12-21 they took all of them and no email was read out at all
+        # (ROADMAP task 73). LOW mail is counted in the closing clause.
+        attention, uncounted = _mail_for_reading(scored_emails)
         # date=, so "your day" means the briefing day. Ingestion deliberately
         # fetches today plus 72 hours (PRD F-02) and this is the only place that
         # narrows it to what gets spoken; without it the calendar segment walked
         # the next three days under the heading "Your day".
-        selection = select_for_briefing(
-            scored_emails, events, length, date=briefing_date
-        )
+        selection = select_for_briefing(attention, events, length, date=briefing_date)
+        aggregated_count = selection.get("aggregated_count", 0) + uncounted
 
         # Take the newsletters apart before writing anything.
         #
@@ -369,26 +378,11 @@ async def generate_briefing(
             made=len(newsletter_stories),
         )
         census.record("articles", took=len(articles), made=len(world_stories))
-        # OTHER MAIL means everything the newsletter block did NOT take.
-        #
-        # Without this the newsletters arrive in the prompt TWICE — once
-        # taken apart into stories, and once whole with their bodies, under
-        # a header telling the hosts to cover them "by sender and subject
-        # only". The bundle the whole feature exists to dismantle would be
-        # sitting in the same prompt, intact.
-        #
-        # So the test is the COMPLEMENT of `_newsletters_for_extraction`,
-        # not "is it a newsletter". Review of #55 found the difference is
-        # not academic: transactional mail is excluded from extraction, so
-        # excluding it here too sent it nowhere at all. A GTBank
-        # "Transaction Notification" was off the desk, out of the
-        # newsletter block, out of the rapid-fire tail and not urgent
-        # enough to be escalated — the message the whole task was written
-        # about reached no surface in the product.
-        spoken_as_stories = {
-            id(e) for e in _newsletters_for_extraction(selection["emails"])
-        }
-        other_mail = [e for e in selection["emails"] if id(e) not in spoken_as_stories]
+        # No newsletter is in here: `_mail_for_reading` left them out, so an
+        # issue cannot reach the prompt both taken apart and whole. Its test
+        # is the exact complement of `_newsletters_for_extraction`, because
+        # review of #55 found mail that failed both and reached nothing.
+        other_mail = selection["emails"]
         census.record(
             "inbox",
             took=len(emails),
@@ -425,7 +419,7 @@ async def generate_briefing(
             # how many were left over. It was computed and dropped on the floor,
             # so most of the inbox disappeared without so much as a "plus eleven
             # others, nothing urgent".
-            aggregated_email_count=selection.get("aggregated_count", 0),
+            aggregated_email_count=aggregated_count,
             # The inbox as it stood BEFORE selection cut it to the handful that
             # get read out — not literally every message, since `inbox_emails`
             # already excludes what was absorbed into a world story. The follow-ups
@@ -725,7 +719,26 @@ def _is_newsletter(item: Item) -> bool:
     nobody. Two colleagues writing about one project is not duplication
     either; they both wrote to the user.
     """
-    return item.source_type is SourceType.EMAIL and bool(item.raw.get("is_newsletter"))
+    return item.source_type is SourceType.EMAIL and _is_publication(item)
+
+
+def _is_publication(item: Item) -> bool:
+    """A newsletter with journalism in it, not service mail that is bulk."""
+    return bool(item.raw.get("is_newsletter")) and not item.raw.get("is_transactional")
+
+
+def _mail_for_reading(scored: list[Item]) -> tuple[list[Item], int]:
+    """(mail worth reading out one by one, how many more only to count).
+
+    Newsletters are in neither: they are spoken as stories.
+    """
+    mail = [item for item in scored if not _is_publication(item)]
+    attention = [
+        item
+        for item in mail
+        if item.priority is not Priority.LOW or item.requires_response
+    ]
+    return attention, len(mail) - len(attention)
 
 
 def _drop_filtered_mail(emails: list[Item]) -> list[Item]:
@@ -791,11 +804,7 @@ def _newsletters_for_extraction(emails: list[Item]) -> list[Item]:
     # model would be asked to find the news in a debit notification, spend
     # prompt budget doing it, and hand the body to Gemini on the way (rule
     # 5). ROADMAP task 27.
-    return [
-        item
-        for item in emails
-        if item.raw.get("is_newsletter") and not item.raw.get("is_transactional")
-    ]
+    return [item for item in emails if _is_publication(item)]
 
 
 # The most recent run's census stages, for tests that need to assert on

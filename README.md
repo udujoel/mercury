@@ -60,11 +60,11 @@ a few hours late, so it lands in the afternoon.
   says when a briefing was made without a source or read by the backup voice
 - Phase 3 (voice interaction) was built and then **dropped** — ADR-009
 
-**Operating constraint.** The repository is private on GitHub Free, so every
-briefing, every CI run and the watchdog share 2,000 Actions minutes a month.
-They ran out on 2026-09-22 and no briefing was made for eight days; see
-`docs/LOG.md` (2026-10-11) and ROADMAP task 45 before adding CI jobs,
-especially macOS ones, which bill at 10x.
+**Operating constraint.** The repository is public, so its Actions logs are
+too: nothing about a specific email, person or place belongs in a log line.
+Before it was public, every run shared 2,000 Actions minutes a month. They ran
+out on 2026-09-22 and no briefing was made for eight days; see `docs/LOG.md`
+(2026-10-11) and ROADMAP task 45, and read them again before making it private.
 
 Current work is in [docs/ROADMAP.md](docs/ROADMAP.md), in the section marked
 "(current)". [docs/LOG.md](docs/LOG.md) is the running record of decisions,

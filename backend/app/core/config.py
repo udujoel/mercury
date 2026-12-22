@@ -316,6 +316,14 @@ class Settings(BaseSettings):
     # direction script_chain already assumes: a false "they are waiting"
     # puts a nonexistent obligation in the listener's morning.
     judgment_awaiting_threshold: float = 0.6
+    # P(an issue of a publication) below which bulk mail loses its place among
+    # the newsletters. Under 0.5 because losing a real newsletter is the worse
+    # error: a job alert that slips in costs one slot in the extractor.
+    judgment_editorial_threshold: float = 0.4
+    # P(the recipient's own money or accounts) at which mail is dropped as
+    # private. Over 0.5 for the mirrored reason: a wrong answer here removes
+    # the email from the briefing altogether.
+    judgment_private_threshold: float = 0.6
     # Concurrent Jev requests. Each email is its own state, so this is one
     # request per email; 3 concurrent measured at 829ms total on 2026-09-21.
     judgment_concurrency: int = 8
