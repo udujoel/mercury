@@ -61,33 +61,19 @@ struct DeskFeed: View {
         // stack measures rows during an animated `scrollTo` and the text
         // shakes. Nothing scrolls this programmatically.
         LazyVStack(alignment: .leading, spacing: 0) {
-            // Two rows, then the lead, then the remainder. Putting the lead
-            // at the very top would push the play button off the screen,
-            // and the play button is still what this app is for.
-            ForEach(rest.prefix(2)) { story in
-                DeskRow(story: story) { onSelect(story) }
-                divider
-            }
-
+            // The lead first. It used to sit third, on the reasoning that at
+            // the top it would push the play button off the screen, but the
+            // play button is above this whole section. Third, the biggest
+            // story of the morning was the one you had to scroll to.
             if let lead {
                 LeadCard(story: lead) { onSelect(lead) }
-                    .padding(.vertical, MercurySpace.snug)
+                    .padding(.bottom, MercurySpace.snug)
             }
 
-            // `enumerated`, so the "is this the first one" test is an index
-            // comparison rather than re-slicing the same array on every
-            // iteration to look at its head.
-            ForEach(Array(rest.dropFirst(2).enumerated()), id: \.element.id) { i, story in
-                if i > 0 { divider }
+            ForEach(rest) { story in
                 DeskRow(story: story) { onSelect(story) }
             }
         }
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(MercuryColor.hairline.color)
-            .frame(height: 1)
     }
 }
 
@@ -100,14 +86,14 @@ struct DeskRow: View {
 
     var body: some View {
         Button(action: onTap) {
-            HStack(alignment: .top, spacing: MercurySpace.snug) {
+            HStack(alignment: .top, spacing: MercurySpace.base) {
                 Thumbnail(url: story.imageURL, side: side)
 
                 VStack(alignment: .leading, spacing: MercurySpace.tight) {
                     DeskEyebrow(story: story)
 
                     Text(story.headline)
-                        .font(MercuryType.cardTitle)
+                        .font(MercuryType.rowTitle)
                         .foregroundStyle(MercuryColor.ink.color)
                         .multilineTextAlignment(.leading)
                         .lineLimit(3)
@@ -115,84 +101,104 @@ struct DeskRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, MercurySpace.snug)
+            .padding(.vertical, MercurySpace.base)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.mercuryPress)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the story")
     }
 
     /// Grows with the text, so the thumbnail does not shrink into a stamp
     /// beside a headline set three times its height.
-    private var side: CGFloat { typeSize.isAccessibilitySize ? 104 : 72 }
+    private var side: CGFloat { typeSize.isAccessibilitySize ? 104 : 80 }
 }
 
 /// The morning's biggest story, given the width to say so.
+///
+/// Two forms. With a photograph, the text sits on a scrim at the foot of it.
+/// Without one, which is ordinary because rule 5 discards the email bodies
+/// pictures live in, it is a tinted card in ink: white text over a darkened
+/// placeholder looked like an image that had failed.
 struct LeadCard: View {
     let story: DigestStory
     let onTap: () -> Void
 
+    /// Black behind the lead's text, at its LIGHTEST point.
+    ///
+    /// The old scrim was a gradient over the card's lower half, so a long
+    /// headline climbed out of it and its eyebrow landed on bare photograph.
+    /// This one is sized by the text. `ContrastTests` checks the value
+    /// against a pure white picture, the worst a photograph can be.
+    nonisolated static let scrimOpacity = 0.62
+    nonisolated static let standfirstOpacity = 0.85
+    private static let scrimFade: CGFloat = 72
+
     var body: some View {
         Button(action: onTap) {
-            // The picture is a BACKGROUND, not a sibling in the stack.
-            //
-            // As a ZStack sibling it decided the card's size: `AsyncImage`
-            // with `.aspectRatio(contentMode: .fill)` deliberately overflows
-            // the size it is offered, and a ZStack takes the union of its
-            // children — so the stack grew to the image's width, roughly
-            // half again the screen. The headline was then laid out at THAT
-            // width, and `.clipShape` cut the overflow off both ends. On
-            // screen it read as two bugs: a headline sliced open at both
-            // edges, and an eyebrow reading "· 2 hours ago" because
-            // "2 articles" had been pushed off the left of the card.
-            //
-            // A background is measured AFTER its content and never
-            // contributes to layout, which is exactly the relationship a
-            // photograph behind text should have.
-            VStack(alignment: .leading, spacing: MercurySpace.tight) {
-                DeskEyebrow(story: story, onDarkGround: true)
-
-                Text(story.headline)
-                    .font(MercuryType.headline)
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let standfirst {
-                    Text(standfirst)
-                        .font(MercuryType.cardBody)
-                        .foregroundStyle(.white.opacity(0.85))
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            if let url = story.imageURL {
+                photograph(url)
+            } else {
+                text(onDarkGround: false)
+                    .padding(MercurySpace.gutter)
+                    .mercuryCard(.raised, tintSeed: story.id)
             }
-            .padding(MercurySpace.comfortable)
-            // MINIMUM height, not fixed. At accessibility type sizes a
-            // three-line headline plus a two-line standfirst plus 32pt of
-            // padding does not fit in 320pt, and a fixed height clips the
-            // text rather than the card growing to hold it.
-            .frame(maxWidth: .infinity, minHeight: 320, alignment: .bottomLeading)
-            .background {
-                ZStack {
-                    artwork
-                    // A scrim, not a flat tint. Text over a photograph needs
-                    // the contrast guaranteed rather than hoped for, and a
-                    // gradient keeps the top of the image readable as an
-                    // image.
-                    LinearGradient(
-                        colors: [.black.opacity(0.0), .black.opacity(0.75)],
-                        startPoint: .center, endPoint: .bottom
-                    )
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.mercuryPress)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the story")
+    }
+
+    private func photograph(_ url: URL) -> some View {
+        let shape = RoundedRectangle(cornerRadius: MercuryColor.cardCornerRadius,
+                                     style: .continuous)
+        return text(onDarkGround: true)
+            .padding(MercurySpace.gutter)
+            .padding(.top, Self.scrimFade - MercurySpace.gutter)
+            .background {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(0), .black.opacity(Self.scrimOpacity)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.scrimFade)
+                    LinearGradient(colors: [.black.opacity(Self.scrimOpacity), .black.opacity(0.85)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+            }
+            // MINIMUM height, not fixed, so the card grows at accessibility
+            // type sizes instead of clipping its headline.
+            .frame(maxWidth: .infinity, minHeight: 360, alignment: .bottomLeading)
+            // The picture is a BACKGROUND, not a sibling in a stack. A
+            // fill-mode image overflows the size it is offered, and as a
+            // sibling it widened the card past the screen and the headline
+            // with it. A background never contributes to layout.
+            .background { StoryImage(url: url) }
+            .clipShape(shape)
+            .contentShape(shape)
+    }
+
+    private func text(onDarkGround: Bool) -> some View {
+        VStack(alignment: .leading, spacing: MercurySpace.snug) {
+            DeskEyebrow(story: story, onDarkGround: onDarkGround)
+
+            Text(story.headline)
+                .font(MercuryType.headline)
+                .foregroundStyle(onDarkGround ? .white : MercuryColor.ink.color)
+                .multilineTextAlignment(.leading)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let standfirst {
+                Text(standfirst)
+                    .font(MercuryType.cardBody)
+                    .foregroundStyle(onDarkGround
+                                     ? .white.opacity(Self.standfirstOpacity)
+                                     : MercuryColor.inkMuted.color)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The first bullet, or the paragraph. Bullets are written for the detail
@@ -201,36 +207,9 @@ struct LeadCard: View {
     private var standfirst: String? {
         story.points.first ?? story.summary
     }
-
-    @ViewBuilder
-    private var artwork: some View {
-        if let url = story.imageURL {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().aspectRatio(contentMode: .fill)
-                default:
-                    accentGround
-                }
-            }
-        } else {
-            accentGround
-        }
-    }
-
-    /// Mercury's own mark, not a blank panel.
-    ///
-    /// A newsletter-only story HAS no picture — rule 5 discards the body its
-    /// images live in — so on a quiet morning this is the ORDINARY case, not
-    /// an error. A flat wash read as an image that had failed to load; the
-    /// sunrise says "this story has no photograph" in the app's own voice,
-    /// and it is the same mark as the icon and the lock screen.
-    private var accentGround: some View {
-        MercuryMark()
-    }
 }
 
-/// The outlets' marks, then "REUTERS +3 · 2H AGO", with the waveform when
+/// The outlets' marks, then "Reuters +3 · 2 hours ago", with the waveform when
 /// the hosts covered it.
 ///
 /// It said "4 ARTICLES", which counted cluster MEMBERS — a newsletter that
@@ -263,10 +242,10 @@ struct DeskEyebrow: View {
                         .font(.caption2)
                         .accessibilityLabel("In your briefing")
                 }
+                // Sentence case. In capitals it ran on every row of the desk
+                // and competed with the headline it introduces.
                 Text(line)
-                    .font(MercuryType.eyebrow)
-                    .textCase(.uppercase)
-                    .tracking(0.6)
+                    .font(MercuryType.figureCaption)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -285,30 +264,53 @@ struct DeskEyebrow: View {
     }
 }
 
-/// A square image, or the accent where one would be.
+/// A story's picture, wherever one is drawn.
+///
+/// Three states, because loading and missing are different facts. The desk
+/// drew the sunrise for both, so every picture flashed the mark before it
+/// arrived. Now a quiet fill waits and the picture fades in over it, and the
+/// mark is left meaning "no photograph".
+///
+/// Fills whatever it is offered and overflows by design: give it a frame and
+/// clip it, or put it in a background or an overlay.
+struct StoryImage: View {
+    @Environment(\.mercuryMotion) private var motion
+
+    let url: URL?
+
+    var body: some View {
+        if let url {
+            AsyncImage(
+                url: url,
+                transaction: Transaction(animation: motion.resolve(MercuryMotion.crossfade))
+            ) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().aspectRatio(contentMode: .fill)
+                case .empty:
+                    MercuryColor.hairline.color
+                default:
+                    // A publisher's CDN refusing a hotlink is ordinary.
+                    MercuryMark()
+                }
+            }
+        } else {
+            MercuryMark()
+        }
+    }
+}
+
+/// A square picture, clipped.
 struct Thumbnail: View {
     let url: URL?
     let side: CGFloat
 
     var body: some View {
-        ZStack {
-            if let url {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().aspectRatio(contentMode: .fill)
-                    default:
-                        MercuryMark()
-                    }
-                }
-            } else {
-                MercuryMark()
-            }
-        }
-        .frame(width: side, height: side)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .accessibilityHidden(true)
+        StoryImage(url: url)
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: MercuryColor.thumbnailCornerRadius,
+                                        style: .continuous))
+            .accessibilityHidden(true)
     }
 }
 
@@ -346,10 +348,16 @@ struct Thumbnail: View {
 /// reads as "no photograph", in the same mark as the app icon and the lock
 /// screen card.
 ///
+/// Same geometry, but not the icon's fixed colours. Those are paper and
+/// burgundy, and in dark mode they put a white tile on the page brighter than
+/// every photograph around it.
+///
 /// Drawn from `MercuryArtwork`'s geometry rather than by loading its bitmap:
-/// a thumbnail is 72pt and a lead card is the full width, and rasterising
+/// a thumbnail is 80pt and a lead card is the full width, and rasterising
 /// the larger one to fill the smaller wastes memory on every row.
 struct MercuryMark: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         // `Canvas`, not stacked shapes with offsets and a mask.
         //
@@ -368,11 +376,16 @@ struct MercuryMark: View {
             let horizon = size.height * MercuryArtwork.horizonY
             let radius = side * MercuryArtwork.sunRadius
 
+            // Resolved here rather than left to the token's dynamic colour,
+            // so the drawing follows the appearance it is redrawn for.
+            let isDark = colorScheme == .dark
+            let tint = MercuryColor.accent.resolved(dark: isDark)
+            let ground = tint.composited(
+                opacity: 0.14, over: MercuryColor.surfaceRaised.resolved(dark: isDark))
             context.fill(Path(CGRect(origin: .zero, size: size)),
-                         with: .color(Color(MercuryArtwork.paper)))
+                         with: .color(ground.color))
 
-            let accent = GraphicsContext.Shading.color(
-                Color(MercuryArtwork.accent))
+            let accent = GraphicsContext.Shading.color(tint.color)
 
             // The sun: a disc CLIPPED to the sky, so it reads as rising out
             // of the horizon rather than resting on it.

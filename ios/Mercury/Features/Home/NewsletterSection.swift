@@ -32,12 +32,17 @@ struct NewsletterSection: View {
                     .padding(.bottom, MercurySpace.snug)
             }
 
-            ForEach(visible) { sender in
-                SenderRow(sender: sender, onOpen: onOpen)
-                if sender.id != visible.last?.id {
-                    Divider().overlay(MercuryColor.hairline.color)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(visible) { sender in
+                    SenderRow(sender: sender, onOpen: onOpen)
+                    if sender.id != visible.last?.id {
+                        Divider().overlay(MercuryColor.hairline.color)
+                    }
                 }
             }
+            .padding(.horizontal, MercurySpace.comfortable)
+            .padding(.vertical, MercurySpace.tight)
+            .mercuryCard(.raised)
 
             let hidden = NewsletterDesk.remainder(senders)
             if hidden > 0 {
@@ -103,7 +108,7 @@ private struct SenderRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, MercurySpace.snug)
+        .padding(.vertical, MercurySpace.base)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

@@ -598,6 +598,22 @@ the rule broken rather than an exception to it. Headlines now have their own
 token, `MercuryType.headline`, in bold SF, which is also how Particle sets
 them. The greeting and the transcript keep the serif; nothing else moves.
 
+### Amendment, 2026-12-22: a more modern finish, same register
+
+Paper, ink, one colour a day, and serif for the hosts all stand. Four rules
+loosen:
+
+- Sections on Home have real titles (`sectionTitle`) in place of 11pt
+  all-caps labels, and lists sit on cards rather than between hairlines.
+- "The accent appears exactly twice" becomes "the accent marks what you can
+  act on or have selected". The masthead rule goes and the play control is a
+  filled disc, as it already was in the player.
+- The briefing card, the player's page, and a lead story with no picture
+  carry the day's wash. Text over it is measured, and the player's wash is
+  held below full strength because the accent as text fails AA over it.
+- The sunrise that stands in for a missing picture follows the appearance.
+  The app icon and the lock screen keep the fixed paper and burgundy.
+
 ## ADR-013 — The digest is a sibling of the manifest, and the desk is bigger than the edit
 
 **Status:** accepted

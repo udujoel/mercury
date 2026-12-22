@@ -59,8 +59,8 @@ struct WelcomeView: View {
         }
     }
 
-    /// The same device as Home's: a name, then a 2pt rule in the day's accent.
-    /// Arriving on a screen that already looks like the app is the point.
+    /// The app's name over a 2pt rule in the day's accent, the device the icon
+    /// is drawn from.
     private var masthead: some View {
         VStack(alignment: .leading, spacing: MercurySpace.snug) {
             Text("Mercury")

@@ -493,3 +493,48 @@ final class BriefingTitleDayTests: XCTestCase {
             "Today's briefing")
     }
 }
+
+// MARK: - The greeting and the chapter bar
+
+extension BriefingDigestTests {
+
+    func testTheGreetingFollowsTheClock() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        func greeting(_ hour: Int, _ minute: Int = 0) throws -> String {
+            let date = try XCTUnwrap(calendar.date(from: DateComponents(
+                year: 2026, month: 11, day: 15, hour: hour, minute: minute)))
+            return GreetingHeader.greeting(for: date, calendar: calendar)
+        }
+        XCTAssertEqual(try greeting(3, 59), "Good evening")
+        XCTAssertEqual(try greeting(4), "Good morning")
+        XCTAssertEqual(try greeting(11, 59), "Good morning")
+        // The time on the screenshot that said "Good morning".
+        XCTAssertEqual(try greeting(12, 34), "Good afternoon")
+        XCTAssertEqual(try greeting(17), "Good evening")
+    }
+
+    func testChaptersCoverTheBriefingAndDropEmptyOnes() {
+        let chapters = BriefingChapters.chapters(starts: [40, 0, 40, 100], durationMs: 100)
+        XCTAssertEqual(chapters.map(\.startMs), [0, 40])
+        XCTAssertEqual(chapters.map(\.endMs), [40, 100])
+        XCTAssertEqual(Set(chapters.map(\.id)).count, chapters.count)
+        XCTAssertEqual(BriefingChapters.chapters(in: nil), [])
+    }
+
+    func testChapterWidthsFillTheBarInProportion() {
+        let chapters = BriefingChapters.chapters(starts: [0, 25], durationMs: 100)
+        let widths = BriefingChapters.widths(chapters, total: 103, gap: 3)
+        XCTAssertEqual(widths, [25, 75])
+        // Narrower than its own gaps: nothing negative reaches a frame.
+        XCTAssertEqual(BriefingChapters.widths(chapters, total: 1, gap: 3), [0, 0])
+        XCTAssertEqual(BriefingChapters.widths([], total: 100, gap: 3), [])
+    }
+
+    func testAChapterFillsOnlyWhileItIsPlaying() {
+        let chapter = BriefingChapters.Chapter(startMs: 100, endMs: 200)
+        XCTAssertEqual(chapter.fill(atMs: 0), 0)
+        XCTAssertEqual(chapter.fill(atMs: 150), 0.5)
+        XCTAssertEqual(chapter.fill(atMs: 900), 1)
+    }
+}

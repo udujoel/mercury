@@ -100,12 +100,12 @@ struct TranscriptView: View {
 
         VStack(alignment: .leading, spacing: MercurySpace.tight) {
             if TranscriptScript.showsSpeaker(at: index, in: turns) {
-                Text(turn.speaker)
+                Text(TranscriptScript.speakerLabel(turn.speaker))
                     .font(MercuryType.eyebrow)
                     .textCase(.uppercase)
                     .tracking(0.6)
                     .foregroundStyle(speakerColor(turn.speaker).color)
-                    .accessibilityLabel("Host \(turn.speaker)")
+                    .accessibilityLabel(TranscriptScript.speakerLabel(turn.speaker))
             }
 
             text(turn, state: state)
@@ -131,7 +131,7 @@ struct TranscriptView: View {
         // moving, a 220ms fade on it is imperceptible; the wobble was not.
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("\(turn.speaker): \(turn.text)")
+        .accessibilityLabel("\(TranscriptScript.speakerLabel(turn.speaker)): \(turn.text)")
         .accessibilityValue(state == .speaking ? "Now playing" : "")
         .accessibilityHint(isEnabled ? "Plays from this line" : "")
     }

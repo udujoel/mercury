@@ -157,3 +157,33 @@ extension View {
         modifier(MercuryCardSurface(elevation: elevation, tintSeed: tintSeed))
     }
 }
+
+/// Press feedback for a surface: it gives slightly under the finger.
+///
+/// `.plain` only dims, which on a card holding a photograph is hard to see.
+/// Under Reduce Motion the scale goes and the dimming stays, so a press is
+/// always acknowledged. Not for glass, which must never be dimmed: see
+/// `MercuryGlassCapsuleButtonStyle`. Disabled buttons are not dimmed either,
+/// because the briefing card disables itself while it loads and has to stay
+/// readable while it does.
+struct MercuryPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PressBody(configuration: configuration)
+    }
+
+    private struct PressBody: View {
+        @Environment(\.mercuryMotion) private var motion
+        let configuration: ButtonStyleConfiguration
+
+        var body: some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed && !motion.reduceMotion ? 0.98 : 1)
+                .opacity(configuration.isPressed ? 0.85 : 1)
+                .animation(motion.resolve(MercuryMotion.tap), value: configuration.isPressed)
+        }
+    }
+}
+
+extension ButtonStyle where Self == MercuryPressStyle {
+    static var mercuryPress: MercuryPressStyle { MercuryPressStyle() }
+}

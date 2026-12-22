@@ -237,6 +237,38 @@ final class ContrastTests: XCTestCase {
         }
     }
 
+    func testTheAccentClearsAAAsTextOverThePlayersWash() {
+        // The second host's name is accent text on the player's washed page.
+        // At full strength that pair fails on paper, which is why the player
+        // asks for less; the second assertion keeps this one honest.
+        var worst = Double.infinity
+        var worstAtFullStrength = Double.infinity
+        for weekday in 1...7 {
+            for isDark in [false, true] {
+                let accent = DawnPalette.accent(weekday: weekday).resolved(dark: isDark)
+                let base = MercuryColor.surface.resolved(dark: isDark)
+                for hue in DawnPalette.hueBandSamples(weekday: weekday, steps: 13) {
+                    let wash = DawnPalette.accentColor(hue: hue, dark: isDark)
+                    func ratio(_ intensity: Double) -> Double {
+                        ColorMath.contrast(accent, AmbientBackground.washedGround(
+                            base: base, accent: wash, intensity: intensity))
+                    }
+                    worst = min(worst, ratio(PlayerView.washIntensity))
+                    worstAtFullStrength = min(worstAtFullStrength, ratio(1))
+                }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(worst, ColorMath.aaBody)
+        XCTAssertLessThan(worstAtFullStrength, ColorMath.aaBody)
+    }
+
+    func testTheLeadCardsScrimHoldsUpOverAPureWhitePhotograph() {
+        let white = RGB(hex: "FFFFFF")
+        let ground = RGB(hex: "000000").composited(opacity: LeadCard.scrimOpacity, over: white)
+        let standfirst = white.composited(opacity: LeadCard.standfirstOpacity, over: ground)
+        XCTAssertGreaterThanOrEqual(ColorMath.contrast(standfirst, ground), ColorMath.aaBody)
+    }
+
     // MARK: - The wash resolves the appearance it is drawn in
 
     func testTheWashUsesTheAppearancesOwnAccentRatherThanAlwaysTheLightOne() {

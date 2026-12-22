@@ -92,8 +92,8 @@ struct StoryDetailView: View {
         // `LeadCard`'s comment records.
         Color.clear
             .frame(maxWidth: .infinity)
-            .frame(height: story.imageURL == nil ? 140 : 240)
-            .overlay { artwork }
+            .frame(height: story.imageURL == nil ? 140 : 280)
+            .overlay { StoryImage(url: story.imageURL) }
             .clipped()
             .overlay(alignment: .bottom) {
                 Rectangle()
@@ -101,22 +101,6 @@ struct StoryDetailView: View {
                     .frame(height: 1)
             }
             .accessibilityHidden(true)
-    }
-
-    @ViewBuilder
-    private var artwork: some View {
-        if let url = story.imageURL {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().aspectRatio(contentMode: .fill)
-                default:
-                    MercuryMark()
-                }
-            }
-        } else {
-            MercuryMark()
-        }
     }
 
     /// "IN YOUR BRIEFING · 2 HOURS AGO".
@@ -184,7 +168,7 @@ struct StoryDetailView: View {
             .background(Capsule().fill(MercuryColor.accent.color))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.mercuryPress)
         .accessibilityHint("Plays the briefing from where this story is discussed")
     }
 

@@ -10,9 +10,9 @@ import SwiftUI
 /// to discover. `CardDeck.swift` is deleted rather than retuned; see ADR-012
 /// for why that is a deletion and not a sizing fix.
 ///
-/// The replacement is a page: a masthead, a greeting, one primary action, and
-/// a list. The day's accent appears exactly twice — the masthead rule and the
-/// play glyph — and everything else is ink on paper.
+/// The replacement is a page: a greeting, one primary action, and the
+/// morning in titled sections. The day's accent is kept for what you can act
+/// on or have selected (the play button, the chosen day); the rest is ink.
 struct HomeView: View {
     @Environment(AppState.self) private var appState
 
@@ -98,11 +98,18 @@ struct HomeView: View {
                              generatedAt: appState.manifest?.generatedAt)
     }
 
+    /// "today's briefing" mid-sentence, but "Friday's briefing" unchanged: a
+    /// weekday keeps its capital. The all-caps label this title replaced hid
+    /// the difference.
+    private var briefingSentenceTitle: String {
+        briefingTitle.hasPrefix("Today") ? briefingTitle.lowercased() : briefingTitle
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Masthead(date: .now)
+                    GreetingHeader(date: .now)
 
                     // Task 19, asked for twice. The archive has held this
                     // since task 10; it lived behind a button at the BOTTOM
@@ -114,17 +121,8 @@ struct HomeView: View {
                             selectedDay: appState.manifest
                                 .map { BriefingID.day(of: $0.briefingId) },
                             onSelect: openDay)
-                            .padding(.top, MercurySpace.snug)
+                            .padding(.top, MercurySpace.comfortable)
                     }
-
-                    Text("Good morning")
-                        .font(MercuryType.greeting)
-                        .foregroundStyle(MercuryColor.ink.color)
-                        .padding(.top, MercurySpace.generous)
-                        .padding(.bottom, MercurySpace.generous)
-                        // The date is already in the masthead directly above;
-                        // VoiceOver reading it twice in a row is noise.
-                        .accessibilityAddTraits(.isHeader)
 
                     // The waiting room REPLACES the card, rather than
                     // sitting under it. Two boxes both explaining that
@@ -134,6 +132,7 @@ struct HomeView: View {
                     if isWaiting {
                         WaitingRoomCard(
                             onRetry: { Task { await appState.playBriefing() } })
+                            .padding(.top, MercurySpace.comfortable)
                     } else {
                     TodaysBriefingCard(
                         title: briefingTitle,
@@ -154,6 +153,12 @@ struct HomeView: View {
                         notice: BriefingHealth.notice(
                             for: appState.manifest?.degradedSources ?? [],
                             narratorFallback: appState.manifest?.narratorFallback ?? false),
+                        chapters: BriefingChapters.chapters(in: appState.manifest),
+                        // A closure, so only the bar that calls it is redrawn
+                        // twenty times a second rather than all of Home.
+                        positionMs: {
+                            appState.isPlaybackCurrent ? appState.playback.positionMs : 0
+                        },
                         onPlay: play,
                         // NOT `play`. Retry follows a failed fetch, and
                         // `togglePlayback` would pause or resume whatever
@@ -162,6 +167,7 @@ struct HomeView: View {
                         // says it does.
                         onRetry: { Task { await appState.playBriefing() } }
                     )
+                    .padding(.top, MercurySpace.comfortable)
                     }
 
                     // The desk: the stories themselves. Above the rows
@@ -177,7 +183,7 @@ struct HomeView: View {
                         // rule about the card exists to prevent — and the
                         // calendar strip makes it reachable in one tap
                         // rather than only on a stale restore.
-                        SectionLabel(deskLabel)
+                        SectionHeader(deskLabel)
                             .padding(.top, MercurySpace.section)
                             .padding(.bottom, MercurySpace.snug)
 
@@ -188,7 +194,7 @@ struct HomeView: View {
                     // covering, above what one sender emailed. A stronger
                     // claim on attention, so it comes first.
                     if !corroborated.isEmpty {
-                        SectionLabel("More than one outlet")
+                        SectionHeader("More than one outlet")
                             .padding(.top, MercurySpace.section)
                             .padding(.bottom, MercurySpace.snug)
 
@@ -202,7 +208,7 @@ struct HomeView: View {
                     // backend has shipped this list since PR #17 and no
                     // view has ever read it.
                     if !newsletterSenders.isEmpty {
-                        SectionLabel("The newsletters")
+                        SectionHeader("The newsletters")
                             .padding(.top, MercurySpace.section)
                             .padding(.bottom, MercurySpace.snug)
 
@@ -214,7 +220,7 @@ struct HomeView: View {
                     }
 
                     if !rows.isEmpty {
-                        SectionLabel("In \(briefingTitle.lowercased())")
+                        SectionHeader("In \(briefingSentenceTitle)")
                             .padding(.top, MercurySpace.section)
                             .padding(.bottom, MercurySpace.snug)
 
@@ -255,6 +261,14 @@ struct HomeView: View {
                 .padding(.bottom, MercurySpace.section)
             }
             .background(MercuryColor.surface.color.ignoresSafeArea())
+            // Inline, so the bar keeps a row of its own. Home had no title
+            // and no display mode, and the bar collapsed: the floating
+            // Rebuild and Settings buttons sat on top of the weekend in the
+            // calendar strip (docs/screenshots, 2026-11-15).
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) { wordmark }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // Only when there is something to return to. This is the fix
                 // for the standing complaint that leaving the player
@@ -366,6 +380,15 @@ struct HomeView: View {
                 if finished { showPlayer = false }
             }
         }
+    }
+
+    /// Set like the player's own title, so the two bars match.
+    private var wordmark: some View {
+        Text("Mercury")
+            .font(MercuryType.eyebrow)
+            .textCase(.uppercase)
+            .tracking(0.6)
+            .foregroundStyle(MercuryColor.inkFaint.color)
     }
 
     /// Built here rather than inline in `body`, whose modifier chain is
@@ -543,38 +566,55 @@ struct HomeView: View {
     }
 }
 
-// MARK: - Masthead
+// MARK: - Greeting
 
-/// The date, then a 2pt rule in the day's accent. One of exactly two places
-/// colour appears on this screen.
-struct Masthead: View {
+/// The greeting, with the date under it.
+///
+/// The greeting follows the clock. It was the literal "Good morning", which
+/// the 2026-11-15 screenshot shows at 12:34, and briefings are made in the
+/// afternoon as well.
+struct GreetingHeader: View {
     let date: Date
 
-    /// "SATURDAY, 4 SEPTEMBER". Uppercased by `textCase`, not by baking caps
-    /// into the string, so VoiceOver still reads it as words rather than
-    /// spelling it.
-    private var line: String {
-        date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    nonisolated static func greeting(for date: Date, calendar: Calendar = .current) -> String {
+        switch calendar.component(.hour, from: date) {
+        case 4..<12: return "Good morning"
+        case 12..<17: return "Good afternoon"
+        default: return "Good evening"
+        }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MercurySpace.snug) {
-            Text(line)
-                .font(MercuryType.eyebrow)
-                .textCase(.uppercase)
-                .tracking(0.6)
-                .foregroundStyle(MercuryColor.inkFaint.color)
-
-            Rectangle()
-                .fill(MercuryColor.accent.color)
-                .frame(height: 2)
+        VStack(alignment: .leading, spacing: MercurySpace.tight) {
+            Text(Self.greeting(for: date))
+                .font(MercuryType.greeting)
+                .foregroundStyle(MercuryColor.ink.color)
+            Text(date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                .font(MercuryType.cardBody)
+                .foregroundStyle(MercuryColor.inkMuted.color)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(line)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
-// MARK: - Section label
+// MARK: - Section titles
+
+/// A section of the page.
+struct SectionHeader: View {
+    private let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(MercuryType.sectionTitle)
+            .foregroundStyle(MercuryColor.ink.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A quiet label above a group inside a page.
 
 struct SectionLabel: View {
     private let text: String
@@ -592,24 +632,25 @@ struct SectionLabel: View {
 
 // MARK: - The rows
 
-/// Editorial rows: hairline separated, no card chrome, no gradients, no
-/// shadows. Each row is one line of the briefing's own contents page.
+/// The briefing's own contents page, one row per segment, on a single card.
 struct BriefingRows: View {
     let rows: [BriefingDigest.Row]
     let onSelect: (BriefingDigest.Row) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            Rectangle()
-                .fill(MercuryColor.hairline.color)
-                .frame(height: 1)
             ForEach(rows) { row in
                 BriefingRowView(row: row) { onSelect(row) }
-                Rectangle()
-                    .fill(MercuryColor.hairline.color)
-                    .frame(height: 1)
+                if row.id != rows.last?.id {
+                    Rectangle()
+                        .fill(MercuryColor.hairline.color)
+                        .frame(height: 1)
+                }
             }
         }
+        .padding(.horizontal, MercurySpace.comfortable)
+        .padding(.vertical, MercurySpace.tight)
+        .mercuryCard(.raised)
     }
 }
 
@@ -660,6 +701,29 @@ struct BriefingRowView: View {
     }
 
     private var label: some View {
+        HStack(spacing: MercurySpace.base) {
+            Image(systemName: Self.symbol(for: row.id))
+                .font(MercuryType.cardBody)
+                .foregroundStyle(MercuryColor.inkMuted.color)
+                .frame(minWidth: 24)
+                .accessibilityHidden(true)
+            labelText
+        }
+    }
+
+    /// Keyed on the segment id, which is the backend's contract; the label is
+    /// free to be reworded.
+    static func symbol(for segmentID: String) -> String {
+        switch segmentID {
+        case "weather": return "cloud.sun"
+        case "calendar": return "calendar"
+        case "inbox": return "tray"
+        case "world": return "globe"
+        default: return "waveform"
+        }
+    }
+
+    private var labelText: some View {
         Text(row.label)
             .font(MercuryType.cardBody)
             .foregroundStyle(row.isInBriefing

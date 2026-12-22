@@ -2105,6 +2105,34 @@ minutes with a `Test` step of 7 minutes 38 seconds, which left the
 is now 15 and the job's 22, still seven minutes apart. A run bills about
 80 minutes rather than 20-30, so the 1,500 left for CI buys about 18.
 
+## 2026-12-22 - a UI polish, worked from the device screenshots
+
+Asked for a more polished and modern UI. The 2026-11-15 screenshots decided
+most of it, because they show faults the code does not.
+
+**The toolbar buttons covered the calendar because Home had no title.** The
+15 November entry suspected the 44pt frames. The more likely cause is that
+Home set neither a title nor a display mode, so the bar gave its row away and
+the glass floated over the page. Every other pushed screen sets `.inline` and
+none has the fault. Home now does too, with a wordmark in the bar.
+
+**"Good morning" was a literal.** One of those screenshots was taken at 12:34.
+
+**The missing-picture mark was a white tile in dark mode.** `MercuryMark`
+drew the app icon's fixed colours. A placeholder brighter than the
+photographs is the first thing the eye lands on.
+
+**The lead story was third for a reason that was not true.** The comment said
+that putting it first would push the play button off the screen, but the play
+button is above the whole section.
+
+**A wash is not free for the accent either.** `ContrastTests` measured ink
+over the full wash, never the accent. The second host's name is accent text,
+and over a full wash it is 4.48:1 on paper. The player asks for 0.6.
+
+**Still open.** Hosts read "Host A" and "Host B" because the manifest carries
+only the letters; the real names never reach the phone.
+
 ## Standing facts worth not rediscovering
 
 - **The Worker has no CI deploy.** Merging is not shipping. A route on `main`

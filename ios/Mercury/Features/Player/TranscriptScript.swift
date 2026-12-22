@@ -8,6 +8,12 @@ import Foundation
 /// should do.
 enum TranscriptScript {
 
+    /// "Host A" for the backend's bare "A" and "B", which on their own above a
+    /// paragraph read as list markers. Anything longer is already a name.
+    static func speakerLabel(_ speaker: String) -> String {
+        speaker.count == 1 ? "Host \(speaker)" : speaker
+    }
+
     /// Where a line sits relative to the one being spoken.
     ///
     /// Three states rather than two. A single highlight on an otherwise

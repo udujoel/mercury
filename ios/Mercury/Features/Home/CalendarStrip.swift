@@ -120,14 +120,15 @@ struct CalendarStripView: View {
                 .font(MercuryType.eyebrow)
                 .foregroundStyle(MercuryColor.inkFaint.color)
             Text("\(Calendar.autoupdatingCurrent.component(.day, from: day.date))")
-                .font(MercuryType.figureCaption)
+                .font(MercuryType.cardBody.monospacedDigit())
+                .fontWeight(selected ? .semibold : .regular)
                 .foregroundStyle(
                     day.hasBriefing
                         ? (selected ? MercuryColor.inkOnAccent.color
                                     : MercuryColor.ink.color)
                         // Drawn, not hidden. An empty day is information.
                         : MercuryColor.inkFaint.color)
-                .frame(width: 28, height: 28)
+                .frame(width: 36, height: 36)
                 .background {
                     if selected {
                         Circle().fill(MercuryColor.accent.color)
