@@ -1173,7 +1173,9 @@ def _build_source_refs(
                 )
 
     for i, story in _stories_told_across_turns(turns, stories or [], headlined):
-        refs.extend(_story_refs(i, story))
+        # The opening turn may already carry these for naming their outlet.
+        listed = {ref.item_id for ref in refs if ref.turn_index == i}
+        refs.extend(r for r in _story_refs(i, story) if r.item_id not in listed)
     refs.sort(key=lambda ref: ref.turn_index)
 
     if not refs and (emails or events or stories):

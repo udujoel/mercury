@@ -371,3 +371,15 @@ def test_the_runner_up_to_a_story_already_told_is_not_marked():
     turns = _told((MARADONA, True), *RETOLD)
     refs = _build_source_refs(turns, [], [], [_news(MARADONA, "m"), close])
     assert {r.cluster_id for r in refs} == {"m"}
+
+
+def test_an_outlet_named_in_the_opening_turn_is_not_listed_twice():
+    story = _news(MARADONA, "m")
+    story.members[0].source_name = "Reuters"
+    turns = _told(
+        ("Reuters reports terms of up to ten years in Argentina.", True),
+        ("They looked after Diego Maradona, and the team failed.", False),
+        ("Prison, then, for a medical failure. His death was in 2020.", False),
+    )
+    refs = _build_source_refs(turns, [], [], [story])
+    assert [(r.turn_index, r.cluster_id) for r in refs] == [(0, "m")]
