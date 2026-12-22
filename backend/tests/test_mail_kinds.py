@@ -13,13 +13,14 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 
 from app import cli
 from app.core.log_labels import log_label
 from app.core.providers import EmailJudgment
 from app.core.schemas import BriefingLength, Item, Priority, SourceType
-from app.ingestion import gmail
+from app.ingestion import gmail, weather
 from app.pipeline import newsletter_items
 from app.pipeline.generate import (
     _drop_filtered_mail,
@@ -91,6 +92,26 @@ def test_an_issue_without_list_headers_is_recognised():
 def test_a_friends_long_letter_is_not_a_newsletter():
     item = _item("Ada <ada@friend.test>", "Thoughts on bridges")
     assert apply_kind(item, _judgment(editorial=0.9, bulk=0.1)) is None
+    assert log_label(item) == "an email"
+
+
+def test_a_letter_about_money_is_private_however_well_it_reads():
+    item = _item("Ada <ada@friend.test>", "Thoughts on your mortgage")
+    judged = _judgment(editorial=0.9, bulk=0.1, private=0.95)
+    assert apply_kind(item, judged) == "private"
+
+
+def test_the_judge_overrules_a_service_phrase_but_not_a_receipt():
+    column = _item(
+        "Econ <hello@econ.test>", "What your recent purchase says", extra=LIST
+    )
+    assert _newsletters_for_extraction([column]) == []
+    assert apply_kind(column, _judgment(editorial=0.95)) == "newsletter"
+    assert _newsletters_for_extraction([column]) == [column]
+    receipt = _item("Shop <hello@shop.test>", "Order confirmation", extra=LIST)
+    apply_kind(receipt, _judgment(editorial=0.95))
+    assert log_label(receipt) == "an email"
+    assert _newsletters_for_extraction([receipt]) == []
 
 
 @pytest.mark.parametrize("extra", [LIST, None])
@@ -98,7 +119,7 @@ def test_no_answer_changes_nothing(extra):
     item = _item("Shop <hi@shop.test>", "Hello", extra=extra)
     before = dict(item.raw)
     assert apply_kind(item, _judgment()) is None
-    assert {**item.raw, "is_publication": None} == {**before, "is_publication": None}
+    assert item.raw == before
 
 
 # ── what ingestion decides when there is no judge ─────────────────────
@@ -111,7 +132,6 @@ def test_no_answer_changes_nothing(extra):
         ("Tax <info@at.gov.pt>", "Newsletter 50"),
         ("Google <noreply-accounts@google.com>", "You shared some data"),
         ("Energy <hello@energy.test>", "Envio de Documento de Pagamento"),
-        ("Telecom <hello@telecom.test>", "A sua fatura de dezembro"),
         ("Video <hello@video.test>", "Update your payment method now"),
         ("Films <hello@films.test>", "A new device is using your account"),
     ],
@@ -125,7 +145,9 @@ def test_bills_and_account_mail_are_private(sender, subject):
     [
         ("Google AI <googleai-noreply@google.com>", "A new model is here"),
         ("Daily <hello@daily.test>", "Regulators frozen out as banks merge"),
-        ("Diário <hello@diario.test>", "Fatura da luz sobe em janeiro"),
+        ("Diário <hello@diario.test>", "A sua fatura da luz vai subir em janeiro"),
+        ("Diário <hello@diario.test>", "Fatura eletrónica: novas regras"),
+        ("Money <hello@money.test>", "What if your bank has blocked your account"),
         ("Edpnews <hello@notedp.pt>", "The week in energy"),
     ],
 )
@@ -148,6 +170,20 @@ def test_service_mail_is_not_a_newsletter_without_the_judge(
 ):
     item = _item(sender, subject, extra=LIST)
     assert (_newsletters_for_extraction([item]) == []) is is_service
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "A sua fatura de dezembro",
+        "Fatura eletrónica 123",
+        "We've blocked your card",
+        "Your card was blocked",
+        "Your account is locked",
+    ],
+)
+def test_the_same_words_in_ordinary_mail_are_private(subject):
+    assert _item("Telecom <hello@telecom.test>", subject).raw["is_private"]
 
 
 # ── what gets read out ────────────────────────────────────────────────
@@ -342,7 +378,36 @@ def test_the_cli_keeps_request_urls_out_of_the_log(monkeypatch):
     assert logger.level == logging.WARNING
 
 
+async def test_a_failed_weather_request_does_not_log_the_coordinates(
+    monkeypatch, caplog
+):
+    async def refuse(lat, lon):
+        url = f"https://weather.test/?latitude={lat}&longitude={lon}"
+        httpx.Response(503, request=httpx.Request("GET", url)).raise_for_status()
+
+    monkeypatch.setattr(weather, "_fetch_live", refuse)
+    assert await weather.fetch_weather(lat=12.3456, lon=65.4321) is None
+    assert "503" in caplog.text
+    assert "12.3456" not in caplog.text and "65.4321" not in caplog.text
+
+
 # ── the fetch cap ─────────────────────────────────────────────────────
+
+
+def test_a_refusal_part_way_keeps_the_mail_already_fetched(caplog):
+    asked = []
+
+    def get(message_id):
+        asked.append(message_id)
+        if message_id == "c":
+            raise RuntimeError("rateLimitExceeded")
+        return {"id": message_id}
+
+    assert gmail._fetch_each(list("abcde"), get) == [{"id": "a"}, {"id": "b"}]
+    assert asked == ["a", "b", "c"]
+    assert "stopped after 2 of 5" in caplog.text
+    with pytest.raises(RuntimeError):
+        gmail._fetch_each(["c"], get)
 
 
 async def test_the_pipeline_and_the_fetch_share_one_cap():

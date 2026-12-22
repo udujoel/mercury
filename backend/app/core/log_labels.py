@@ -14,6 +14,10 @@ def log_label(item: Item, chars: int = 80) -> str:
     """`'headline' (source)`, or no more than "an email" for personal mail."""
     # Named only once triage has judged it a publication. `is_newsletter` alone
     # is a guess from headers, and a boarding pass carries the same ones.
-    if item.source_type is SourceType.EMAIL and not item.raw.get("is_publication"):
+    if item.source_type is SourceType.EMAIL and (
+        not item.raw.get("is_publication")
+        or item.raw.get("is_transactional")
+        or item.raw.get("is_private")
+    ):
         return "an email"
     return f"{item.title[:chars]!r} ({item.source_name})"

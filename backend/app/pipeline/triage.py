@@ -19,6 +19,7 @@ import logging
 from app.core.config import get_settings
 from app.core.providers import EmailJudgment, JudgmentProvider
 from app.core.schemas import Item, Priority
+from app.ingestion.gmail import SERVICE_SIGNAL_PREFIX
 
 log = logging.getLogger(__name__)
 
@@ -85,10 +86,16 @@ def apply_kind(item: Item, judgment: EmailJudgment, settings=None) -> str | None
     settings = settings or get_settings()
     raw = item.raw
     editorial = judgment.editorial
+    # Sent to a list as well as reading like one: a friend's long letter reads
+    # like an essay, and this answer both spares mail from the private drop and
+    # lets the public log name it (review of #92).
     is_publication = (
-        editorial is not None and editorial >= settings.judgment_editorial_threshold
+        editorial is not None
+        and editorial >= settings.judgment_editorial_threshold
+        and (bool(raw.get("is_newsletter")) or judgment.bulk > 0.5)
     )
-    raw["is_publication"] = is_publication and not raw.get("is_private")
+    if editorial is not None:
+        raw["is_publication"] = is_publication
     # A publication is never private, whatever it writes about: a money
     # newsletter is full of the words a bank uses.
     if (
@@ -104,6 +111,15 @@ def apply_kind(item: Item, judgment: EmailJudgment, settings=None) -> str | None
     if editorial is None:
         return None
     if raw.get("is_newsletter"):
+        # The service phrases stand in for this judgment when there is none,
+        # so the judgment outranks them. The older signals keep their verdict:
+        # a bank stays a bank however well it writes.
+        if is_publication and str(raw.get("transactional_signal") or "").startswith(
+            SERVICE_SIGNAL_PREFIX
+        ):
+            raw["is_transactional"] = False
+            raw["transactional_signal"] = None
+            return "newsletter"
         if not is_publication and not raw.get("is_transactional"):
             raw["is_transactional"] = True
             raw["transactional_signal"] = "judged (not a publication)"

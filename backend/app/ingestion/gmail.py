@@ -23,6 +23,7 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from email.utils import parseaddr
 from pathlib import Path
@@ -271,12 +272,6 @@ TRANSACTIONAL_SENDER_SIGNALS: list[str] = [
     "do-not-reply@",
     "mailer-daemon@",
     "postmaster@",
-    # Job boards. A match is not journalism, and one board can send several
-    # a day (task 73).
-    "jobs-noreply@",
-    "jobalerts-noreply@",
-    "jobalerts@",
-    "job-alerts@",
 ]
 
 # Providers whose mail is about the reader's own money or account, never
@@ -329,10 +324,15 @@ TRANSACTIONAL_SUBJECT_SIGNALS: list[str] = [
     "account statement",
     "password reset",
     "reset your password",
-    # Service mail that is bulk but is nobody's journalism (task 73). Jev
-    # makes this call when it is up; these are for when it is not. Each is
-    # tied to "our" or "your", because "terms of service" and "new jobs" on
-    # their own are headlines.
+]
+
+
+# Bulk service mail that is nobody's journalism (task 73). Jev makes this call
+# when it is up and overrules these (`triage.apply_kind`), which is why they
+# carry a prefix of their own. Each subject is tied to "our" or "your",
+# because "terms of service" and "new jobs" alone are headlines.
+SERVICE_SIGNAL_PREFIX = "service "
+SERVICE_SUBJECT_SIGNALS: list[str] = [
     "to our terms",
     "updating our terms",
     "to our privacy policy",
@@ -343,6 +343,12 @@ TRANSACTIONAL_SUBJECT_SIGNALS: list[str] = [
     "your recent order",
     "your recent purchase",
     "from your wishlist",
+]
+SERVICE_SENDER_SIGNALS: list[str] = [
+    "jobs-noreply@",
+    "jobalerts-noreply@",
+    "jobalerts@",
+    "job-alerts@",
 ]
 
 
@@ -377,6 +383,12 @@ def detect_transactional(
     for signal in TRANSACTIONAL_SENDER_SIGNALS:
         if signal in sender:
             return True, f"sender ({signal})"
+    for signal in SERVICE_SUBJECT_SIGNALS:
+        if signal in haystack:
+            return True, f"{SERVICE_SIGNAL_PREFIX}subject ({signal})"
+    for signal in SERVICE_SENDER_SIGNALS:
+        if signal in sender:
+            return True, f"{SERVICE_SIGNAL_PREFIX}sender ({signal})"
     return False, None
 
 
@@ -503,18 +515,24 @@ PRIVATE_SUBJECT_SIGNALS: list[str] = [
     "one-time password",
     "your otp",
     "update your payment method",
-    # Portuguese, which half of the bills are written in (task 73). "Fatura"
-    # alone would catch a headline, so each names the reader's own.
-    "a sua fatura",
-    "sua fatura",
-    "fatura eletrónica",
+    # Portuguese, which many of the bills are written in (task 73).
     "documento de pagamento",
-    "pagamento eletrónico",
     "pagamento recebido",
     "comprovativo de pagamento",
     "extrato de conta",
     "código de verificação",
 ]
+
+
+# Private in ordinary mail, but a headline on a list: "A sua fatura da luz vai
+# subir", "What to do if your bank has blocked your account". List mail with
+# these goes to the judge instead (review of #92).
+_PRIVATE_UNLESS_LIST_RE = re.compile(
+    r"\bsua fatura\b|\bfatura eletr[óo]nica\b|\bpagamento eletr[óo]nico\b"
+    r"|\b(?:frozen|blocked|locked) your (?:card|account)\b"
+    r"|\byour (?:card|account) (?:is |was |has been )?(?:frozen|blocked|locked)\b",
+    re.I,
+)
 
 
 PRIVATE_BODY_PAYMENT_PHRASES: tuple[str, ...] = (
@@ -587,6 +605,8 @@ def detect_private(
         or _header(headers, "List-Id")
         or _header(headers, "Precedence").lower() == "bulk"
     )
+    if not is_list and (own := _PRIVATE_UNLESS_LIST_RE.search(subject or "")):
+        return True, f"subject ({own.group(0).lower()})"
     if is_list:
         # Stricter for lists: "How to verify your identity online" is a
         # newsletter headline that names a "your" and is about nobody.
@@ -738,7 +758,6 @@ _ACCOUNT_ALERT_RE = re.compile(
             r"security alert (?:for|on) your",
             r"new (?:device|sign[- ]?in) (?:on|to) your account",
             r"new device is using your account",
-            r"(?:frozen|blocked|locked) your (?:card|account)",
         )
     ),
     re.I,
@@ -1167,16 +1186,40 @@ def _fetch_live_messages(max_messages: int) -> list[dict[str, Any]]:
             max_messages,
         )
 
-    full_messages = []
-    for ref in message_refs:
-        msg = (
-            service.users()
-            .messages()
-            .get(userId="me", id=ref["id"], format="full")
-            .execute()
-        )
-        full_messages.append(msg)
-    return full_messages
+    def get(message_id: str) -> dict[str, Any]:
+        # The library's own backoff covers 429, 5xx and a rate-limited 403.
+        request = service.users().messages().get
+        return request(userId="me", id=message_id, format="full").execute(num_retries=3)
+
+    return _fetch_each([ref["id"] for ref in message_refs], get)
+
+
+def _fetch_each(
+    ids: list[str], get: Callable[[str], dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Every message, or those that arrived before Gmail stopped answering.
+
+    One refusal used to lose the whole inbox, and a larger cap makes a rate
+    limit likelier (review of #92). It stops at the first failure, because
+    each further one would wait out the same backoff. Gmail lists newest
+    first, so what is lost is the oldest. Nothing at all still raises, so the
+    run is marked degraded.
+    """
+    messages: list[dict[str, Any]] = []
+    for message_id in ids:
+        try:
+            messages.append(get(message_id))
+        except Exception as exc:
+            if not messages:
+                raise
+            log.warning(
+                "gmail: stopped after %d of %d messages (%s)",
+                len(messages),
+                len(ids),
+                type(exc).__name__,
+            )
+            break
+    return messages
 
 
 async def fetch_emails(
