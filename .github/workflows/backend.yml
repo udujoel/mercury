@@ -71,9 +71,8 @@ jobs:
       # the tests protecting the offset rule is the green-suite problem
       # this project keeps meeting.
       #
-      # `briefing.yml` installs it for the same reason: without ffmpeg the
-      # production run ships a briefing with no music and a warning nobody
-      # reads.
+      # `briefing.yml` verifies the same pair before paid generation: WAV
+      # export cannot rescue compressed speech that failed to decode.
       # Five minutes for what normally takes about 30 seconds, as in
       # briefing.yml. Here a timeout SHOULD fail the job: without ffmpeg
       # the music tests cannot run, for the reason above.

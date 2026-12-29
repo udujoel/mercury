@@ -125,24 +125,14 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install ffmpeg
-        # Required for AAC export. Without it the pipeline falls back to WAV,
-        # which is ~17MB instead of ~4MB — a real difference for a phone
-        # downloading it over cellular every morning.
-        #
-        # Five minutes, where a normal install takes about 33 seconds. On 22
-        # and 23 October apt hung on the mirror and this step ran until the
-        # job's 20-minute timeout, so 40 minutes went on runs that never
-        # reached Generate. A hang now costs five at most, and the script
-        # retries a stalled download inside that.
-        #
-        # And the run carries on without it. `stitch._export` falls back to
-        # WAV when ffmpeg is missing or broken, and music needs ffmpeg to
-        # decode, so the briefing ships larger and without its bed rather
-        # than not at all (CLAUDE.md rule 7). The step shows as failed in the
-        # run, which is where to look if a briefing arrives as WAV.
+      - name: Verify or install FFmpeg and ffprobe
+        # Live TTS returns compressed speech which pydub must decode before
+        # WAV export is possible. Both binaries must work before any paid
+        # generation. On 2026-12-28 apt exhausted its three download tries,
+        # but continue-on-error let all 26 dialogue turns fail at decoding.
+        # A runner with working binaries skips apt; a stalled mirror is
+        # bounded by the installer's retries and this five-minute timeout.
         timeout-minutes: 5
-        continue-on-error: true
         run: ../scripts/install-ffmpeg.sh
 
       - run: pip install -r requirements.txt

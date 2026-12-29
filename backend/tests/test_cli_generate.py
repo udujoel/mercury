@@ -116,13 +116,16 @@ def test_without_force_an_existing_briefing_is_a_no_op(cli, monkeypatch):
 
 def test_an_empty_briefing_failure_is_reported_distinctly(cli, monkeypatch, capsys):
     """Nothing was stored, so the operator must not be told to re-run with
-    --force — the action is to go and look at the TTS provider."""
+    --force or assume a provider failure when decoding can also fail."""
     _fails_with(monkeypatch, EmptyBriefingError("no audible turns"))
 
     assert main(["generate", "--briefing-id", "2026-08-27"]) == 1
     out = capsys.readouterr().out
     assert "NO AUDIBLE TURNS" in out
     assert "no --force" in out
+    assert "synthesize or decode" in out
+    assert "FFmpeg/ffprobe" in out
+    assert "Every TTS call failed" not in out
 
 
 def _succeeds_but_degraded(monkeypatch, storage, failures):
