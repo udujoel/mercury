@@ -20,10 +20,12 @@ if media_ready; then
   exit 0
 fi
 
+# Reinstall even if dpkg already considers ffmpeg installed: a binary may
+# be missing or broken while the package still looks healthy to apt.
 for try in 1 2 3; do
   if sudo timeout -k 5 75 sh -c \
-    'apt-get update -qq && apt-get install -y -qq --download-only ffmpeg'; then
-    if sudo apt-get install -y -qq --no-download ffmpeg && media_ready; then
+    'apt-get update -qq && apt-get install -y -qq --reinstall --download-only ffmpeg'; then
+    if sudo apt-get install -y -qq --reinstall --no-download ffmpeg && media_ready; then
       echo "ffmpeg and ffprobe verified"
       exit 0
     fi

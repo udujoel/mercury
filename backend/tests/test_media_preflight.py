@@ -44,8 +44,12 @@ def _install(
     _executable(
         bin_dir / "sudo",
         f"""printf '%s\\n' "$1" >> "$CALLS"
-if [[ "$1" == timeout ]]; then exit {download_exit}; fi
+if [[ "$1" == timeout ]]; then
+  [[ "$*" == *"--reinstall --download-only ffmpeg"* ]] || exit 98
+  exit {download_exit}
+fi
 if [[ "$1" != apt-get ]]; then exit 99; fi
+[[ "$*" == *"--reinstall --no-download ffmpeg"* ]] || exit 98
 if [[ {install_exit} != 0 ]]; then exit {install_exit}; fi
 for binary in "$STAGING"/*; do
   /bin/cp "$binary" "$BIN/"
@@ -116,6 +120,14 @@ def test_broken_preinstalled_binary_is_not_accepted(tmp_path):
     assert result.returncode != 0
     assert calls == ["timeout", "timeout", "timeout"]
     assert "::error::ffprobe" in result.stdout
+
+
+@pytest.mark.parametrize("preinstalled", [{"ffmpeg": 1, "ffprobe": 0}, {"ffprobe": 0}])
+def test_repair_reinstalls_broken_or_missing_binary(tmp_path, preinstalled):
+    result, calls = _install(tmp_path, preinstalled=preinstalled, download_exit=0)
+
+    assert result.returncode == 0, result.stdout
+    assert calls == ["timeout", "apt-get"]
 
 
 def test_failed_unpack_does_not_retry_or_continue(tmp_path):
