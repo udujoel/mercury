@@ -760,7 +760,8 @@ async def _generate(
     except EmptyBriefingError as exc:
         # Named separately from a generic failure because the operator action
         # is different: nothing was stored, so there is no stale briefing to
-        # force past, and the thing to go and look at is the TTS provider.
+        # force past. Inspect the per-turn errors: a TTS failure or local
+        # decoding failure can both leave no audio.
         log.error("generation produced no audio for %s: %s", briefing_id, exc)
         # Name the provider that is actually configured. This said "check
         # Google TTS credentials and quota" unconditionally, which after
@@ -771,8 +772,10 @@ async def _generate(
         provider = (get_settings().tts_provider or "google").strip() or "google"
         print(
             f"::error::Briefing {briefing_id} produced NO AUDIBLE TURNS and was "
-            f"not stored. Every TTS call failed — check {provider} credentials "
-            "and quota. Nothing was written, so a re-run needs no --force."
+            "not stored. All turns failed to synthesize or decode. Read the "
+            f"per-turn errors to distinguish {provider} credentials/quota/service "
+            "from local FFmpeg/ffprobe or audio-format errors. Nothing was "
+            "written, so a re-run needs no --force."
         )
         return 1
     except Exception:

@@ -250,9 +250,9 @@ async def synthesize_briefing(
         # so no empty manifest is written to block tomorrow's replacement.
         raise EmptyBriefingError(
             f"every one of the {len(turns)} turns in briefing {briefing_id} "
-            "failed to synthesize, so there is no audio to store. The TTS "
-            "provider is the thing to check — credentials, quota, or the "
-            "service itself. Refusing to store an empty briefing: it would "
+            "failed to synthesize or decode, so there is no audio to store. "
+            "Check the per-turn errors for TTS provider or local media "
+            "decoder failures. Refusing to store an empty briefing: it would "
             "exit 0, look like success, and then block its own replacement "
             "for the rest of the day."
         )
