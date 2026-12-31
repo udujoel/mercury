@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111216"><meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Mercury · Daily briefing</title>
+<link rel="manifest" href="/app/manifest.webmanifest"><link rel="apple-touch-icon" href="/app/icon-180.png"><link rel="stylesheet" href="/app/style.css">
+<script src="/app/app.js" defer></script>
+</head>
+<body>
+<div class="app-frame">
+<header class="topbar">
+  <div class="brand"><img src="/app/icon-192.png" alt="" width="38" height="38"><span>Mercury<span class="accent">.</span><small>PERSONAL BRIEFING</small></span></div>
+  <form method="post" action="/app/logout" id="logout"><button class="quiet" type="submit">Sign out</button></form>
+</header>
+<main>
+  <section class="edition" aria-labelledby="edition-title">
+    <div><div class="eyebrow" id="edition-kicker">YOUR DAILY EDITION</div><h1 id="edition-title">Your briefing</h1><p class="muted" id="episode-meta">Loading your archive…</p></div>
+    <div class="edition-picker"><label for="archive">Edition archive</label><select id="archive" disabled><option>Loading…</option></select></div>
+  </section>
+  <div id="notice" class="notice" role="status" hidden></div>
+  <div id="error" class="error" role="alert" hidden><span id="error-text"></span><button id="retry" class="small-button" type="button">Retry</button></div>
+  <div class="layout" id="layout" hidden>
+    <section class="player card" aria-label="Audio player">
+      <div class="player-top"><span class="eyebrow">NOW PLAYING</span><span class="live-badge"><span></span> <span id="state">Ready</span></span></div>
+      <div id="sunset" class="sunset" aria-hidden="true">
+        <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div>
+        <div class="sun"></div><div class="horizon"></div>
+      </div>
+      <div class="now-label"><span id="current-chapter">Daily briefing</span><span class="muted" id="hosts">Two hosts · One conversation</span></div>
+      <audio id="audio" preload="metadata"></audio>
+      <label class="sr-only" for="seek">Playback position</label><input type="range" id="seek" min="0" max="1" value="0" step="0.1">
+      <div class="times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
+      <div class="transport">
+        <button class="round secondary-round" id="back" type="button" aria-label="Back 15 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5V2L4 8l6 5v-3a7 7 0 1 1-2 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><small>15</small></button>
+        <button class="round play" id="play" type="button" aria-label="Play"><svg id="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg><svg id="pause-icon" viewBox="0 0 24 24" hidden aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z" fill="currentColor"/></svg></button>
+        <button class="round secondary-round" id="forward" type="button" aria-label="Forward 30 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5V2l6 6-6 5v-3a7 7 0 1 0 2 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><small>30</small></button>
+      </div>
+      <div class="player-footer"><button id="rate" type="button" class="pill" aria-label="Playback speed">1×</button><span id="resume-note" class="muted"></span><button id="restart" type="button" class="quiet">Restart</button></div>
+      <div class="chapters-head"><h2>Chapters</h2><span class="muted" id="chapter-count"></span></div>
+      <div id="chapters" class="chapters"></div>
+    </section>
+    <section class="transcript card" aria-labelledby="transcript-title">
+      <div class="section-heading"><div><span class="eyebrow">FOLLOW ALONG</span><h2 id="transcript-title">Transcript</h2></div><button id="follow" class="pill" type="button" aria-pressed="true">Follow on</button></div>
+      <div id="transcript" class="transcript-list" tabindex="0" aria-label="Timed transcript"></div>
+      <div id="source-wrap"><div class="section-heading"><div><span class="eyebrow">THE DESK</span><h2>Sources</h2></div></div><ul id="sources" class="sources"></ul></div>
+    </section>
+  </div>
+  <aside class="install-hint" id="install-hint">On iPhone: Safari → Share → Add to Home Screen. Playback requires an internet connection.</aside>
+</main>
+<footer>Mercury · Private by design <span>●</span> No briefing content stored for offline use</footer>
+</div>
+</body>
+</html>
