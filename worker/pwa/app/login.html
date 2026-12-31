@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111216"><meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/app/manifest.webmanifest"><link rel="apple-touch-icon" href="/app/icon-180.png"><link rel="stylesheet" href="/app/style.css">
+<title>Mercury · Sign in</title>
+<script src="/app/login.js" defer></script>
+</head>
+<body class="login">
+<main class="login-card">
+  <img class="login-icon" src="/app/icon-192.png" alt="" width="64" height="64">
+  <div class="eyebrow">YOUR PRIVATE BRIEFING</div>
+  <h1>Mercury<span>.</span></h1>
+  <p class="intro">Everything that matters.<br>One briefing, every morning.</p>
+  <form method="post" action="/app/session" class="sign-in">
+    <label for="access-code">Browser access code</label>
+    <input type="password" id="access-code" name="access_code" required autocomplete="current-password" autocapitalize="off" spellcheck="false" maxlength="128" placeholder="Enter your access code">
+    <p id="login-error" role="alert" hidden>That code didn't match. Check it and try again.</p>
+    <button class="primary" type="submit">Sign in <span aria-hidden="true">↗</span></button>
+  </form>
+  <p class="small">Private audio stays behind your sign-in. Your device will stay signed in for up to 30 days.</p>
+  <p class="install-hint">On iPhone, open in Safari, tap Share, then Add to Home Screen.</p>
+</main>
+</body>
+</html>

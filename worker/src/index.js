@@ -1,3 +1,5 @@
+import { handlePwa } from "./pwa.js";
+
 /**
  * Mercury read Worker — serves briefings from a private R2 bucket.
  *
@@ -162,6 +164,15 @@ function validBriefingId(id) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    // Browser companion has its own auth boundary and read-only allowlist.
+    // Never accept its cookie on the existing native API or write routes.
+    if (url.pathname === "/app" || url.pathname.startsWith("/app/")) {
+      return handlePwa(request, env, {
+        list: serveBriefingList, manifest: serveManifest, digest: serveDigest,
+        decode: safeDecode, valid: validBriefingId,
+      });
+    }
 
     // Liveness stays public: it exposes nothing, and guarding it breaks
     // uptime probes. It also reports the timezone the client uses to derive

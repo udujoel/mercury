@@ -55,3 +55,13 @@ crons = ["40 3 * * *", "20 4 * * *", "50 4 * * *", "8 5 * * *", "40 5 * * *"]
 # useful is a secret: `wrangler secret put GITHUB_DISPATCH_TOKEN`.
 GITHUB_REPO = "udujoel/mercury"
 GITHUB_REF = "main"
+
+# Public bundle contains only static UI assets, never personal briefings.
+# Worker-first routing enforces authentication and avoids asset routes
+# shadowing the existing native API. No new service or cron is created.
+[assets]
+directory = "./pwa"
+binding = "PWA_ASSETS"
+run_worker_first = true
+html_handling = "none"
+not_found_handling = "none"
